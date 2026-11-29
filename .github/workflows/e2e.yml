@@ -1,0 +1,71 @@
+name: End-to-end
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "aurum-fe/**"
+      - ".github/workflows/e2e.yml"
+
+# Path gating is the whole point: a pull request that changes no frontend file
+# starts no job here, instead of starting one that immediately decides to no-op.
+# The ref filter still cancels a run its own push superseded.
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    # The status context the branch ruleset and any future protection refer to.
+    name: Frontend E2E
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: aurum-fe/package-lock.json
+
+      - name: Install dependencies
+        working-directory: aurum-fe
+        run: npm ci
+
+      # The browser build follows the Playwright version the lockfile pins, so
+      # the same key that invalidates npm ci invalidates this cache.
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('aurum-fe/package-lock.json') }}
+
+      - name: Install Playwright browsers
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        working-directory: aurum-fe
+        run: npx playwright install --with-deps chromium
+
+      # A cache hit skips the download, never the OS packages the browser links
+      # against: those belong to the runner image, not to the cached directory.
+      - name: Install Playwright system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        working-directory: aurum-fe
+        run: npx playwright install-deps chromium
+
+      - name: Run end-to-end tests
+        working-directory: aurum-fe
+        run: npm run test:e2e
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: aurum-fe/playwright-report
+          retention-days: 7

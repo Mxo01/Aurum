@@ -19,22 +19,10 @@ permissions:
   contents: read
 
 jobs:
-  guard:
-    name: Main-only guard
-    runs-on: ubuntu-latest
-    steps:
-      # `workflow_dispatch` can target any branch, so the ref is checked here
-      # instead of trusting the trigger.
-      - name: Refuse any ref other than main
-        run: |
-          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
-            echo "::error::Deploy may run only from refs/heads/main, got ${GITHUB_REF}"
-            exit 1
-          fi
-
   build-and-deploy:
     name: Build and deploy
-    needs: guard
+    # `workflow_dispatch` can target any branch, so the ref is checked here
+    # instead of trusting the trigger.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
