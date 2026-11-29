@@ -3,13 +3,11 @@ name: End-to-end
 on:
   pull_request:
     branches: [main]
-    paths:
-      - "aurum-fe/**"
-      - ".github/workflows/e2e.yml"
 
-# Path gating is the whole point: a pull request that changes no frontend file
-# starts no job here, instead of starting one that immediately decides to no-op.
-# The ref filter still cancels a run its own push superseded.
+# No path filter, deliberately: this job is a required status check on main, and
+# a pull request the filter misses gets no check run at all, so the requirement
+# would block it forever instead of proving anything. Backend-only pull requests
+# run it too. The ref filter still cancels a run its own push superseded.
 concurrency:
   group: e2e-${{ github.ref }}
   cancel-in-progress: true
