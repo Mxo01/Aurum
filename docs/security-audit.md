@@ -202,7 +202,7 @@ findings, none Critical.
 | AUD-06-6  | SSH deploy without host-key verification, plus a long-lived PAT on the host                                     | Medium   | accepted                               |
 | AUD-06-7  | The frontend had no security headers, and Caddy does not cover that origin                                      | Medium   | fixed in this batch; CSP accepted      |
 | AUD-06-8  | The application connects to PostgreSQL as the superuser                                                         | Medium   | accepted                               |
-| AUD-06-9  | Branch protection requires neither E2E nor a pull request                                                       | Medium   | accepted                               |
+| AUD-06-9  | Branch protection requires neither E2E nor a pull request                                                       | Medium   | fixed in #156                          |
 | AUD-06-10 | Secret scanning, push protection and Dependabot updates disabled on a public repo                               | Medium   | accepted                               |
 | AUD-06-11 | No automated dependency alerting or audit step in CI                                                            | Low      | fixed in this batch; settings accepted |
 | AUD-06-12 | Backup is one copy on the failing host, unencrypted, with no restore test                                       | Medium   | accepted                               |

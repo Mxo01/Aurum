@@ -77,6 +77,17 @@ the rollback target and survives.
 It refuses to deploy if `MCP_RESOURCE_URL` is missing or is not an
 `https://…/mcp` URL.
 
+## Pull request checks
+
+`main` is protected by the `Protect main` ruleset: a pull request is required
+and four status checks must pass before it merges — `Backend Tests`,
+`Frontend Tests`, `Frontend E2E` and `Secret Scan`. The end-to-end job runs on
+every pull request, backend-only ones included: a path-filtered workflow
+produces no check run when the filter misses, and a required check that never
+appears blocks its pull request forever instead of proving it. Its Playwright
+browser cache is keyed on `aurum-fe/package-lock.json`, so a browser download
+happens exactly when the lockfile the browser follows changes.
+
 ## Logs, restart and health
 
 ```bash
