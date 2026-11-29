@@ -247,3 +247,7 @@ public repository.
 - The liabilities audit is delivered in
   [`docs/liabilities-audit.md`](docs/liabilities-audit.md); its fixes are tracked
   as issues #66–#70.
+
+## Licence
+
+All rights reserved — see [`LICENSE`](LICENSE).

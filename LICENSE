@@ -1,0 +1,9 @@
+All rights reserved.
+
+Copyright (c) 2026 Mario Di Modica
+
+This repository is published so it can be read. It is not open source and no licence is granted: no part of it — source code, documentation, design or other content — may be copied, modified, merged, published, distributed, sublicensed, sold or otherwise used without the copyright holder's prior written permission.
+
+Third-party work keeps its own licence: the npm packages in `aurum-fe`, including the fonts and icons they ship, the Maven artifacts and the Spring runtime in `aurum-be`, and the base images and system packages of the containers the deployment runs. The icons and the social card in `aurum-fe/public` are this project's own artwork, covered by the notice above.
+
+The software is provided "as is", without warranty of any kind, express or implied.
