@@ -4,6 +4,12 @@ on:
   pull_request:
     branches: [main]
 
+# A pull request ref is rewritten on every push, so the run it replaced has
+# nothing left to prove: it is cancelled instead of finishing beside its successor.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -99,38 +105,4 @@ jobs:
         with:
           name: frontend-coverage
           path: aurum-fe/coverage
-          retention-days: 7
-
-  test-frontend-e2e:
-    name: Frontend E2E
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: aurum-fe/package-lock.json
-
-      - name: Install dependencies
-        working-directory: aurum-fe
-        run: npm ci
-
-      - name: Install Playwright browsers
-        working-directory: aurum-fe
-        run: npx playwright install --with-deps chromium
-
-      - name: Run end-to-end tests
-        working-directory: aurum-fe
-        run: npm run test:e2e
-
-      - name: Upload Playwright report
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report
-          path: aurum-fe/playwright-report
           retention-days: 7

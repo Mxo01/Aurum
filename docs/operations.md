@@ -39,9 +39,9 @@ gh workflow run deploy.yml --ref main
 
 Guards on the workflow:
 
-- **Main only.** A `guard` job fails on any ref other than `refs/heads/main`,
-  and the deploy job carries `if: github.ref == 'refs/heads/main'`. A
-  `workflow_dispatch` aimed at a branch ends red, before anything is built.
+- **Main only.** The deploy job carries `if: github.ref == 'refs/heads/main'`,
+  so a `workflow_dispatch` aimed at a branch ends skipped, before anything is
+  built.
 - **Serialised.** Workflow-level `concurrency: deploy-production` with
   `cancel-in-progress: false`: a second deploy queues behind the running one and
   never cancels an `up` halfway.
