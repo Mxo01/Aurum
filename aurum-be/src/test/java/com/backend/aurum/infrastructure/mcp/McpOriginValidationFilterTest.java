@@ -58,6 +58,58 @@ class McpOriginValidationFilterTest {
 		assertThat(chain.getRequest()).isNotNull();
 	}
 
+	@Test
+	void blocksEveryBrowserOriginWhenNoAllowlistIsConfigured() throws Exception {
+		McpOriginValidationFilter testSubject = new McpOriginValidationFilter(null);
+		MockHttpServletRequest request = requestWithOrigin(MCP_PATH, EVIL_ORIGIN);
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		MockFilterChain chain = new MockFilterChain();
+
+		testSubject.doFilter(request, response, chain);
+
+		assertThat(chain.getRequest()).isNull();
+		assertThat(response.getStatus()).isEqualTo(403);
+	}
+
+	@Test
+	void ignoresEmptyEntriesInTheAllowlist() throws Exception {
+		McpOriginValidationFilter testSubject = new McpOriginValidationFilter(" ," + CONFIGURED_ORIGIN);
+		MockHttpServletRequest request = requestWithOrigin(MCP_PATH, CONFIGURED_ORIGIN);
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		MockFilterChain chain = new MockFilterChain();
+
+		testSubject.doFilter(request, response, chain);
+
+		assertThat(chain.getRequest()).isNotNull();
+	}
+
+	@Test
+	void doesNotTurnAnEmptyAllowlistEntryIntoAWildcard() throws Exception {
+		McpOriginValidationFilter testSubject = new McpOriginValidationFilter(" ," + CONFIGURED_ORIGIN);
+		MockHttpServletRequest request = requestWithOrigin(MCP_PATH, EVIL_ORIGIN);
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		MockFilterChain chain = new MockFilterChain();
+
+		testSubject.doFilter(request, response, chain);
+
+		assertThat(chain.getRequest()).isNull();
+		assertThat(response.getStatus()).isEqualTo(403);
+	}
+
+	@Test
+	void leavesRequestsAloneWhenTheirPathCannotBeRead() throws Exception {
+		McpOriginValidationFilter testSubject = new McpOriginValidationFilter("");
+		MockHttpServletRequest request = requestWithOrigin(MCP_PATH, EVIL_ORIGIN);
+		request.setRequestURI(null);
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		MockFilterChain chain = new MockFilterChain();
+
+		testSubject.doFilter(request, response, chain);
+
+		assertThat(chain.getRequest()).isNotNull();
+		assertThat(response.getStatus()).isEqualTo(200);
+	}
+
 	@ParameterizedTest(name = "{0}")
 	@MethodSource("mcpPathVariants")
 	void rejectsABrowserOriginOnEveryVariantOfTheMcpPath(String scenario, String path)
@@ -119,6 +171,8 @@ class McpOriginValidationFilterTest {
 			Arguments.of("a longer mcp path", "/mcp/assets"),
 			Arguments.of("a malformed escape", "/mcp%zz"),
 			Arguments.of("a malformed escape in the first segment", "/%zz/mcp"),
+			Arguments.of("an escape with an invalid low nibble", "/mcp%1z"),
+			Arguments.of("a truncated escape", "/mcp%"),
 			Arguments.of("a decoded dot resolving away from the path", "/mcp/%2e%2e/assets"),
 			Arguments.of("a dot resolving away from the path", "/mcp/../assets")
 		);
