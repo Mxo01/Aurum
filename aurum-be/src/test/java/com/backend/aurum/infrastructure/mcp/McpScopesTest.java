@@ -2,12 +2,19 @@ package com.backend.aurum.infrastructure.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.util.List;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.slf4j.LoggerFactory;
 
 class McpScopesTest {
 
@@ -17,6 +24,61 @@ class McpScopesTest {
 
 	private static final String TOGETHER_MESSAGE =
 		McpScopes.READ_PROPERTY + " and " + McpScopes.WRITE_PROPERTY + " must be configured together";
+
+	private static final String DENIED_MESSAGE =
+		McpScopes.READ_PROPERTY +
+		" and " +
+		McpScopes.WRITE_PROPERTY +
+		" are not set: every MCP tool is denied until both are configured";
+
+	@Test
+	void logsThatEveryToolIsDeniedWhenNoScopeIsConfigured() {
+		// GIVEN
+		ListAppender<ILoggingEvent> appender = attachAppender();
+
+		try {
+			// WHEN
+			new McpScopes("", "");
+		} finally {
+			detachAppender(appender);
+		}
+
+		// THEN
+		assertThat(appender.list)
+			.extracting(ILoggingEvent::getLevel, ILoggingEvent::getFormattedMessage)
+			.containsExactly(tuple(Level.WARN, DENIED_MESSAGE));
+	}
+
+	@Test
+	void staysQuietAboutADenialWhenBothScopesAreConfigured() {
+		// GIVEN
+		ListAppender<ILoggingEvent> appender = attachAppender();
+
+		try {
+			// WHEN
+			new McpScopes(READ_SCOPE, WRITE_SCOPE);
+		} finally {
+			detachAppender(appender);
+		}
+
+		// THEN
+		assertThat(appender.list).isEmpty();
+	}
+
+	private static ListAppender<ILoggingEvent> attachAppender() {
+		ListAppender<ILoggingEvent> appender = new ListAppender<>();
+		appender.start();
+		logger().addAppender(appender);
+		return appender;
+	}
+
+	private static void detachAppender(ListAppender<ILoggingEvent> appender) {
+		logger().detachAppender(appender);
+	}
+
+	private static Logger logger() {
+		return (Logger) LoggerFactory.getLogger(McpScopes.class);
+	}
 
 	@ParameterizedTest(name = "{0}")
 	@MethodSource("configuredScopePairs")
