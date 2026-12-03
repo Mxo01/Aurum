@@ -1,7 +1,12 @@
 package com.backend.aurum.domain.analytics.facade;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.backend.aurum.domain.analytics.dto.AnalyticsSummaryDTO;
@@ -13,6 +18,8 @@ import com.backend.aurum.domain.analytics.model.Target;
 import com.backend.aurum.domain.analytics.service.AnalyticsService;
 import com.backend.aurum.domain.analytics.service.TargetService;
 import com.backend.aurum.domain.analytics.validation.TargetValidationService;
+import com.backend.aurum.domain.shared.exception.ValidationException;
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
@@ -20,12 +27,16 @@ import org.instancio.Instancio;
 import org.instancio.Select;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.annotation.Transactional;
 
 @ExtendWith(MockitoExtension.class)
 class TargetFacadeTest {
+
+	private static final String INVALID_ITEM_MESSAGE = "The item is invalid";
 
 	@Mock
 	private TargetService targetService;
@@ -127,6 +138,24 @@ class TargetFacadeTest {
 	}
 
 	@Test
+	void bulkCreateTargets_rejectsTheWholeBatchBeforeTheFirstWrite_whenALaterItemIsInvalid() {
+		// GIVEN
+		UUID mockUserId = UUID.randomUUID();
+		CreateTargetDTO mockDto1 = Instancio.create(CreateTargetDTO.class);
+		CreateTargetDTO mockDto2 = Instancio.create(CreateTargetDTO.class);
+		doNothing().when(validationService).validate(mockDto1);
+		doThrow(new ValidationException(INVALID_ITEM_MESSAGE))
+			.when(validationService)
+			.validate(mockDto2);
+
+		// WHEN / THEN
+		assertThatThrownBy(() -> testSubject.bulkCreateTargets(List.of(mockDto1, mockDto2), mockUserId))
+			.isInstanceOf(ValidationException.class)
+			.hasMessage(INVALID_ITEM_MESSAGE);
+		verifyNoInteractions(targetService, mapper);
+	}
+
+	@Test
 	void bulkCreateTargets_validatesEachAndReturnsAllDtos() {
 		// GIVEN
 		UUID mockUserId = UUID.randomUUID();
@@ -155,8 +184,29 @@ class TargetFacadeTest {
 
 		// THEN
 		assertThat(expectedDtos).containsExactly(stubbedDto1, stubbedDto2);
-		verify(validationService).validate(mockDto1);
-		verify(validationService).validate(mockDto2);
+		InOrder inOrder = inOrder(validationService, targetService);
+		inOrder.verify(validationService).validate(mockDto1);
+		inOrder.verify(validationService).validate(mockDto2);
+		inOrder.verify(targetService).save(mockTarget1, mockNetWorth);
+		inOrder.verify(targetService).save(mockTarget2, mockNetWorth);
+	}
+
+	@Test
+	void bulkUpdateTargets_rejectsTheWholeBatchBeforeTheFirstWrite_whenALaterItemIsInvalid() {
+		// GIVEN
+		UUID mockUserId = UUID.randomUUID();
+		UpdateTargetDTO mockDto1 = Instancio.create(UpdateTargetDTO.class);
+		UpdateTargetDTO mockDto2 = Instancio.create(UpdateTargetDTO.class);
+		doNothing().when(validationService).validate(mockDto1);
+		doThrow(new ValidationException(INVALID_ITEM_MESSAGE))
+			.when(validationService)
+			.validate(mockDto2);
+
+		// WHEN / THEN
+		assertThatThrownBy(() -> testSubject.bulkUpdateTargets(List.of(mockDto1, mockDto2), mockUserId))
+			.isInstanceOf(ValidationException.class)
+			.hasMessage(INVALID_ITEM_MESSAGE);
+		verifyNoInteractions(targetService, mapper);
 	}
 
 	@Test
@@ -192,7 +242,29 @@ class TargetFacadeTest {
 
 		// THEN
 		assertThat(expectedDtos).containsExactly(stubbedDto1, stubbedDto2);
-		verify(validationService).validate(mockDto1);
-		verify(validationService).validate(mockDto2);
+		InOrder inOrder = inOrder(validationService, targetService);
+		inOrder.verify(validationService).validate(mockDto1);
+		inOrder.verify(validationService).validate(mockDto2);
+		inOrder.verify(targetService).update(mockDto1.getId(), mockDetails1, mockUserId, mockNetWorth);
+		inOrder.verify(targetService).update(mockDto2.getId(), mockDetails2, mockUserId, mockNetWorth);
+	}
+
+	@Test
+	void bulkCreateTargetsAndBulkUpdateTargets_runInOneTransaction() throws NoSuchMethodException {
+		// WHEN
+		Method expectedCreate = TargetFacade.class.getMethod(
+			"bulkCreateTargets",
+			List.class,
+			UUID.class
+		);
+		Method expectedUpdate = TargetFacade.class.getMethod(
+			"bulkUpdateTargets",
+			List.class,
+			UUID.class
+		);
+
+		// THEN
+		assertThat(expectedCreate.isAnnotationPresent(Transactional.class)).isTrue();
+		assertThat(expectedUpdate.isAnnotationPresent(Transactional.class)).isTrue();
 	}
 }

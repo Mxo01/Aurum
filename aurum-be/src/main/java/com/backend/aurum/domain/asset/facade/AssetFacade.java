@@ -26,6 +26,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
@@ -66,16 +67,34 @@ public class AssetFacade {
 
 	public AssetDTO createAsset(CreateAssetDTO dto, UUID userId) {
 		validationService.validate(dto);
-		Asset asset = mapper.toEntity(dto, userId);
-		Asset saved = assetService.save(asset, dto.getInitialValue(), dto.getReferenceDate());
-		return mapper.toDto(saved, bookFor(userId, List.of(saved)));
+		return persistNewAsset(dto, userId);
+	}
+
+	/**
+	 * One transaction for the whole batch: every item is validated before the first write, so a
+	 * later rejection leaves nothing committed and the caller sees the one curated failure.
+	 */
+	@Transactional
+	public List<AssetDTO> bulkCreateAssets(List<CreateAssetDTO> dtos, UUID userId) {
+		dtos.forEach(dto -> validationService.validate(dto));
+		return dtos
+			.stream()
+			.map(dto -> persistNewAsset(dto, userId))
+			.toList();
 	}
 
 	public AssetDTO updateAsset(UUID id, UpdateAssetDTO dto, UUID userId) {
 		validationService.validate(dto);
-		AssetUpdate update = mapper.toUpdate(dto, userId);
-		Asset updated = assetService.update(id, update, userId);
-		return mapper.toDto(updated, bookFor(userId, List.of(updated)));
+		return persistUpdatedAsset(id, dto, userId);
+	}
+
+	@Transactional
+	public List<AssetDTO> bulkUpdateAssets(List<UpdateAssetDTO> dtos, UUID userId) {
+		dtos.forEach(dto -> validationService.validate(dto));
+		return dtos
+			.stream()
+			.map(dto -> persistUpdatedAsset(dto.getId(), dto, userId))
+			.toList();
 	}
 
 	public AssetDTO updateAssetLight(UUID id, UpdateAssetDTO dto, UUID userId) {
@@ -96,6 +115,18 @@ public class AssetFacade {
 
 	public void deleteAsset(UUID id, UUID userId) {
 		assetService.delete(id, userId);
+	}
+
+	private AssetDTO persistNewAsset(CreateAssetDTO dto, UUID userId) {
+		Asset asset = mapper.toEntity(dto, userId);
+		Asset saved = assetService.save(asset, dto.getInitialValue(), dto.getReferenceDate());
+		return mapper.toDto(saved, bookFor(userId, List.of(saved)));
+	}
+
+	private AssetDTO persistUpdatedAsset(UUID id, UpdateAssetDTO dto, UUID userId) {
+		AssetUpdate update = mapper.toUpdate(dto, userId);
+		Asset updated = assetService.update(id, update, userId);
+		return mapper.toDto(updated, bookFor(userId, List.of(updated)));
 	}
 
 	private Map<UUID, List<Snapshot>> latestSnapshotsByAsset(UUID userId) {
