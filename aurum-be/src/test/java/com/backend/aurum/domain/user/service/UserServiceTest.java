@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.notNull;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -31,6 +33,7 @@ import com.backend.aurum.domain.asset.repository.AssetRepository;
 import com.backend.aurum.domain.auth.service.Auth0ManagementService;
 import com.backend.aurum.domain.cashflow.model.CashFlow;
 import com.backend.aurum.domain.cashflow.repository.CashFlowRepository;
+import com.backend.aurum.domain.shared.exception.AccountDeletedException;
 import com.backend.aurum.domain.shared.exception.NotFoundException;
 import com.backend.aurum.domain.shared.exception.ValidationException;
 import com.backend.aurum.domain.user.dto.UpdateCurrencyDTO;
@@ -40,7 +43,9 @@ import com.backend.aurum.domain.user.dto.UserExportDTO;
 import com.backend.aurum.domain.user.enums.Currency;
 import com.backend.aurum.domain.user.enums.Locale;
 import com.backend.aurum.domain.user.model.User;
+import com.backend.aurum.domain.user.model.UserDeletionTombstone;
 import com.backend.aurum.domain.user.model.UserPrincipal;
+import com.backend.aurum.domain.user.repository.UserDeletionTombstoneRepository;
 import com.backend.aurum.domain.user.repository.UserRepository;
 import com.backend.aurum.domain.user.service.ProfilePictureFixture.Corner;
 import com.backend.aurum.domain.user.service.ProfilePictureFixture.Format;
@@ -69,6 +74,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -76,6 +82,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.web.multipart.MultipartFile;
 
 @ExtendWith(MockitoExtension.class)
@@ -256,6 +263,9 @@ class UserServiceTest {
 	private UserRepository userRepository;
 
 	@Mock
+	private UserDeletionTombstoneRepository userDeletionTombstoneRepository;
+
+	@Mock
 	private Auth0ManagementService auth0ManagementService;
 
 	@Mock
@@ -269,6 +279,9 @@ class UserServiceTest {
 
 	@Mock
 	private CashFlowRepository cashFlowRepository;
+
+	@Mock
+	private PlatformTransactionManager transactionManager;
 
 	@InjectMocks
 	private UserService testSubject;
@@ -293,6 +306,51 @@ class UserServiceTest {
 	void releaseLogLines() {
 		userServiceLogger.detachAppender(capturedLogLines);
 		userServiceLogger.setLevel(stubbedLogLevel);
+	}
+
+	@Test
+	void findOrCreate_refusesADeletedAccount_whenATombstoneExists() {
+		// GIVEN
+		String mockJwtId = "auth0|deleted";
+		when(userDeletionTombstoneRepository.existsById(mockJwtId)).thenReturn(true);
+
+		// WHEN / THEN
+		assertThatThrownBy(() -> testSubject.findOrCreate(mockJwtId)).isInstanceOf(
+			AccountDeletedException.class
+		);
+		verify(userRepository, never()).findByJwtId(mockJwtId);
+		verify(userRepository, never()).saveAndFlush(notNull());
+	}
+
+	@Test
+	void findOrCreate_rollsBackTheNewUser_whenTheDeletionCommitsDuringInsert() {
+		// GIVEN
+		String mockJwtId = "auth0|racingdelete";
+		User stubbedCreated = Instancio.create(User.class);
+		when(userDeletionTombstoneRepository.existsById(mockJwtId)).thenReturn(false, true);
+		when(userRepository.findByJwtId(mockJwtId)).thenReturn(Optional.empty());
+		when(userRepository.saveAndFlush(notNull())).thenReturn(stubbedCreated);
+
+		// WHEN / THEN
+		assertThatThrownBy(() -> testSubject.findOrCreate(mockJwtId)).isInstanceOf(
+			AccountDeletedException.class
+		);
+	}
+
+	@Test
+	void findOrCreate_refusesADeletedAccount_whenTheConcurrentInsertRetryFindsATombstone() {
+		// GIVEN
+		String mockJwtId = "auth0|concurrentdelete";
+		when(userDeletionTombstoneRepository.existsById(mockJwtId)).thenReturn(false, true);
+		when(userRepository.findByJwtId(mockJwtId)).thenReturn(Optional.empty());
+		when(userRepository.saveAndFlush(notNull())).thenThrow(
+			new DataIntegrityViolationException("duplicate key")
+		);
+
+		// WHEN / THEN
+		assertThatThrownBy(() -> testSubject.findOrCreate(mockJwtId)).isInstanceOf(
+			AccountDeletedException.class
+		);
 	}
 
 	@Test
@@ -387,21 +445,22 @@ class UserServiceTest {
 	}
 
 	@Test
-	void deleteUser_deletesFromRepositoryAndAuth0() throws Auth0Exception {
+	void deleteUser_deletesTheAuth0IdentityBeforeTheLocalRecord() throws Auth0Exception {
 		// GIVEN
 		UUID mockUserId = UUID.randomUUID();
 		String mockJwtId = "auth0|delete";
-		ManagementApi mockMgmt = org.mockito.Mockito.mock(ManagementApi.class);
-		UsersClient mockUsers = org.mockito.Mockito.mock(UsersClient.class);
-		when(auth0ManagementService.getManagementAPI()).thenReturn(mockMgmt);
-		when(mockMgmt.users()).thenReturn(mockUsers);
+		UsersClient mockUsers = stubAuth0Deletion();
+		InOrder mockOrder = inOrder(mockUsers, userRepository);
 
 		// WHEN
 		testSubject.deleteUser(mockUserId, mockJwtId);
 
 		// THEN
-		verify(userRepository).deleteById(mockUserId);
-		verify(mockUsers).delete(mockJwtId);
+		mockOrder.verify(mockUsers).delete(mockJwtId);
+		mockOrder.verify(userRepository).deleteById(mockUserId);
+		verify(userDeletionTombstoneRepository).save(
+			org.mockito.ArgumentMatchers.argThat(tombstone -> mockJwtId.equals(tombstone.getJwtId()))
+		);
 	}
 
 	@Test
@@ -409,10 +468,7 @@ class UserServiceTest {
 		// GIVEN
 		UUID mockUserId = UUID.randomUUID();
 		String mockJwtId = "auth0|faildelete";
-		ManagementApi mockMgmt = org.mockito.Mockito.mock(ManagementApi.class);
-		UsersClient mockUsers = org.mockito.Mockito.mock(UsersClient.class);
-		when(auth0ManagementService.getManagementAPI()).thenReturn(mockMgmt);
-		when(mockMgmt.users()).thenReturn(mockUsers);
+		UsersClient mockUsers = stubAuth0Deletion();
 		doThrow(new ManagementApiException("Auth0 error", AUTH0_ERROR_STATUS, null))
 			.when(mockUsers)
 			.delete(mockJwtId);
@@ -421,6 +477,8 @@ class UserServiceTest {
 		assertThatThrownBy(() -> testSubject.deleteUser(mockUserId, mockJwtId)).isInstanceOf(
 			RuntimeException.class
 		);
+		verify(userRepository, never()).deleteById(notNull());
+		verify(userDeletionTombstoneRepository, never()).save(notNull());
 	}
 
 	@Test

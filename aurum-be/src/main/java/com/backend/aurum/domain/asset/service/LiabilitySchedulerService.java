@@ -10,6 +10,7 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -90,6 +91,15 @@ public class LiabilitySchedulerService {
 							);
 						}
 					}
+				} catch (OptimisticLockingFailureException e) {
+					// A concurrent writer won the row: deferring it to tomorrow would silently
+					// drop today's payment, so the run fails and the operator sees the race.
+					log.error(
+						"Lost an optimistic-lock race on automatic liability {}: aborting the run",
+						assetId,
+						e
+					);
+					throw e;
 				} catch (Exception e) {
 					failed++;
 					log.error(
