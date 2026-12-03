@@ -15,7 +15,7 @@ import org.springframework.stereotype.Component;
  * <p>Read and write scopes are configured together, so a half-configured deployment
  * cannot leave a category unsupervised by accident. When both lists are empty the server
  * still starts — local development and CI must not be bricked — but the guard denies every
- * write: a missing configuration closes the write surface instead of opening it. The
+ * tool: a missing configuration closes both surfaces instead of opening one. The
  * advertised scope list stays empty in that case, so discovery never promises a scope that
  * would not be enforced.
  */
@@ -81,7 +81,7 @@ public class McpScopes {
 		}
 
 		log.warn(
-			"{} and {} are not set: MCP write tools are denied until both are configured, read tools stay available",
+			"{} and {} are not set: every MCP tool is denied until both are configured",
 			READ_PROPERTY,
 			WRITE_PROPERTY
 		);
@@ -98,7 +98,7 @@ public class McpScopes {
 	/**
 	 * Whether both scope lists are configured.
 	 *
-	 * <p>This is never a licence to skip the tool check: writes are denied when it is
+	 * <p>This is never a licence to skip the tool check: every tool is denied when it is
 	 * false, so callers must not use it to bypass authorization.
 	 */
 	public boolean enforced() {

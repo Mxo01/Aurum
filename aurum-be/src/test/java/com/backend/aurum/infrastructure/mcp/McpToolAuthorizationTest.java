@@ -106,13 +106,6 @@ class McpToolAuthorizationTest {
 	private static Stream<Arguments> allowedToolCalls() {
 		return Stream.of(
 			Arguments.of(
-				"a read tool stays available when no scope is configured",
-				List.of(),
-				List.of(),
-				READ_TOOL,
-				null
-			),
-			Arguments.of(
 				"a read tool is allowed with the configured read scope",
 				List.of(READ_SCOPE),
 				List.of(WRITE_SCOPE),
@@ -153,12 +146,28 @@ class McpToolAuthorizationTest {
 	private static Stream<Arguments> deniedToolCalls() {
 		return Stream.of(
 			Arguments.of(
+				"a read tool is denied when no scope is configured",
+				List.of(),
+				List.of(),
+				READ_TOOL,
+				null,
+				notConfiguredMessage(McpScopes.READ_PROPERTY, READ_TOOL)
+			),
+			Arguments.of(
+				"a read tool is denied when no scope is configured even with a read authority",
+				List.of(),
+				List.of(),
+				READ_TOOL,
+				List.of(READ_AUTHORITY),
+				notConfiguredMessage(McpScopes.READ_PROPERTY, READ_TOOL)
+			),
+			Arguments.of(
 				"a write tool is denied when no scope is configured",
 				List.of(),
 				List.of(),
 				WRITE_TOOL,
 				null,
-				notConfiguredMessage(WRITE_TOOL)
+				notConfiguredMessage(McpScopes.WRITE_PROPERTY, WRITE_TOOL)
 			),
 			Arguments.of(
 				"a write tool is denied when no scope is configured even with a write authority",
@@ -166,7 +175,7 @@ class McpToolAuthorizationTest {
 				List.of(),
 				WRITE_TOOL,
 				List.of(WRITE_AUTHORITY),
-				notConfiguredMessage(WRITE_TOOL)
+				notConfiguredMessage(McpScopes.WRITE_PROPERTY, WRITE_TOOL)
 			),
 			Arguments.of(
 				"an unknown tool is denied when no scope is configured",
@@ -174,7 +183,7 @@ class McpToolAuthorizationTest {
 				List.of(),
 				UNKNOWN_TOOL,
 				List.of(READ_AUTHORITY),
-				notConfiguredMessage(UNKNOWN_TOOL)
+				notConfiguredMessage(McpScopes.WRITE_PROPERTY, UNKNOWN_TOOL)
 			),
 			Arguments.of(
 				"a read tool is denied with only the write scope",
@@ -266,8 +275,8 @@ class McpToolAuthorizationTest {
 		return new LinkedHashSet<>(scopes);
 	}
 
-	private static String notConfiguredMessage(String toolName) {
-		return McpScopes.WRITE_PROPERTY + " is not configured, so tool " + toolName + " is denied";
+	private static String notConfiguredMessage(String property, String toolName) {
+		return property + " is not configured, so tool " + toolName + " is denied";
 	}
 
 	private static String missingScopeMessage(String toolName, String... requiredScopes) {
