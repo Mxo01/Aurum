@@ -2,9 +2,11 @@ package com.backend.aurum.domain.analytics.validation;
 
 import com.backend.aurum.domain.analytics.dto.CreateTargetDTO;
 import com.backend.aurum.domain.analytics.dto.UpdateTargetDTO;
+import com.backend.aurum.domain.asset.validation.ReferenceDatePolicy;
 import com.backend.aurum.domain.shared.exception.ValidationException;
 import com.backend.aurum.domain.shared.validation.AmountRules;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -21,6 +23,7 @@ public class TargetValidationService {
 		if (dto.getName().length() > 100) {
 			throw new ValidationException("name", "Target name cannot exceed 100 characters");
 		}
+		validateDeadline(dto.getDeadline());
 		validateAmounts(dto.getTargetAmount(), dto.getCurrentAmount());
 	}
 
@@ -34,7 +37,18 @@ public class TargetValidationService {
 		if (dto.getName().length() > 100) {
 			throw new ValidationException("name", "Target name cannot exceed 100 characters");
 		}
+		validateDeadline(dto.getDeadline());
 		validateAmounts(dto.getTargetAmount(), dto.getCurrentAmount());
+	}
+
+	/**
+	 * A target is projected up to its deadline, so the same supported window that bounds the
+	 * snapshot dates keeps that projection bounded.
+	 */
+	private void validateDeadline(LocalDate deadline) {
+		if (deadline != null && ReferenceDatePolicy.isOutsideSupportedWindow(deadline)) {
+			throw new ValidationException("deadline", "Deadline must be between 1900 and 2100");
+		}
 	}
 
 	/**

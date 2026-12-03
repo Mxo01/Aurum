@@ -121,6 +121,20 @@ class SnapshotValidationServiceTest {
 
 	private static final String FOREIGN_ASSET_MESSAGE = "This asset does not belong to you";
 
+	private static final LocalDate EARLIEST_SUPPORTED_DATE = LocalDate.of(1900, 1, 1);
+
+	private static final LocalDate DAY_BEFORE_EARLIEST_SUPPORTED_DATE =
+		EARLIEST_SUPPORTED_DATE.minusDays(1);
+
+	private static final LocalDate LATEST_SUPPORTED_DATE = LocalDate.of(2100, 12, 31);
+
+	private static final LocalDate DAY_AFTER_LATEST_SUPPORTED_DATE = LATEST_SUPPORTED_DATE.plusDays(
+		1
+	);
+
+	private static final String REFERENCE_DATE_WINDOW_MESSAGE =
+		"Value date must be between 1900 and 2100";
+
 	@Mock
 	private AssetRepository assetRepository;
 
@@ -164,6 +178,18 @@ class SnapshotValidationServiceTest {
 				createDtoWith(dto -> dto.setReferenceDate(null)),
 				REFERENCE_DATE_FIELD,
 				MISSING_REFERENCE_DATE_MESSAGE
+			),
+			new CreateRejection(
+				"400 on the value date when it is one day before the supported window",
+				createDtoWith(dto -> dto.setReferenceDate(DAY_BEFORE_EARLIEST_SUPPORTED_DATE)),
+				REFERENCE_DATE_FIELD,
+				REFERENCE_DATE_WINDOW_MESSAGE
+			),
+			new CreateRejection(
+				"400 on the value date when it is one day after the supported window",
+				createDtoWith(dto -> dto.setReferenceDate(DAY_AFTER_LATEST_SUPPORTED_DATE)),
+				REFERENCE_DATE_FIELD,
+				REFERENCE_DATE_WINDOW_MESSAGE
 			),
 			new CreateRejection(
 				"400 on the amount when it is missing",
@@ -250,6 +276,18 @@ class SnapshotValidationServiceTest {
 				snapshotDtoWith(dto -> dto.setReferenceDate(null)),
 				REFERENCE_DATE_FIELD,
 				MISSING_REFERENCE_DATE_MESSAGE
+			),
+			new SnapshotRejection(
+				"400 on the value date when it is one day before the supported window",
+				snapshotDtoWith(dto -> dto.setReferenceDate(DAY_BEFORE_EARLIEST_SUPPORTED_DATE)),
+				REFERENCE_DATE_FIELD,
+				REFERENCE_DATE_WINDOW_MESSAGE
+			),
+			new SnapshotRejection(
+				"400 on the value date when it is one day after the supported window",
+				snapshotDtoWith(dto -> dto.setReferenceDate(DAY_AFTER_LATEST_SUPPORTED_DATE)),
+				REFERENCE_DATE_FIELD,
+				REFERENCE_DATE_WINDOW_MESSAGE
 			),
 			new SnapshotRejection(
 				"400 on the amount when it is missing",
@@ -591,6 +629,44 @@ class SnapshotValidationServiceTest {
 			),
 			new AcceptedAmounts("a rate exactly at the ceiling", SNAPSHOT_AMOUNT, RATE_AT_CEILING)
 		);
+	}
+
+	@ParameterizedTest(name = "create: a value date of {0} sits at the window endpoint")
+	@MethodSource("supportedWindowEndpoints")
+	void validate_createDto_acceptsAReferenceDateAtTheSupportedWindowEndpoints(
+		LocalDate referenceDate
+	) {
+		// GIVEN
+		Asset mockAsset = buildAsset(REQUESTING_USER_ID, LiabilityType.MANUAL);
+		CreateSnapshotDTO mockDto = buildCreateDto(mockAsset.getId());
+		mockDto.setReferenceDate(referenceDate);
+		when(assetRepository.findById(mockAsset.getId())).thenReturn(Optional.of(mockAsset));
+
+		// WHEN / THEN
+		assertThatCode(() ->
+			testSubject.validate(mockDto, REQUESTING_USER_ID)
+		).doesNotThrowAnyException();
+	}
+
+	@ParameterizedTest(name = "update: a value date of {0} sits at the window endpoint")
+	@MethodSource("supportedWindowEndpoints")
+	void validate_snapshotDto_acceptsAReferenceDateAtTheSupportedWindowEndpoints(
+		LocalDate referenceDate
+	) {
+		// GIVEN
+		Asset mockAsset = buildAsset(REQUESTING_USER_ID, LiabilityType.MANUAL);
+		SnapshotDTO mockDto = buildSnapshotDto(mockAsset.getId());
+		mockDto.setReferenceDate(referenceDate);
+		when(assetRepository.findById(mockAsset.getId())).thenReturn(Optional.of(mockAsset));
+
+		// WHEN / THEN
+		assertThatCode(() ->
+			testSubject.validate(mockDto, REQUESTING_USER_ID)
+		).doesNotThrowAnyException();
+	}
+
+	static Stream<LocalDate> supportedWindowEndpoints() {
+		return Stream.of(EARLIEST_SUPPORTED_DATE, LATEST_SUPPORTED_DATE);
 	}
 
 	static Stream<Arguments> toleratedReferenceDates() {

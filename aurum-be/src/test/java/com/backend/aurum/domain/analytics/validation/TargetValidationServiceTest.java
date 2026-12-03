@@ -8,6 +8,7 @@ import com.backend.aurum.domain.analytics.dto.CreateTargetDTO;
 import com.backend.aurum.domain.analytics.dto.UpdateTargetDTO;
 import com.backend.aurum.domain.shared.exception.ValidationException;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -50,6 +51,21 @@ class TargetValidationServiceTest {
 	private static final String AMOUNT_FIELD = "targetAmount";
 
 	private static final String CURRENT_AMOUNT_FIELD = "currentAmount";
+
+	private static final String DEADLINE_FIELD = "deadline";
+
+	private static final LocalDate EARLIEST_SUPPORTED_DATE = LocalDate.of(1900, 1, 1);
+
+	private static final LocalDate DAY_BEFORE_EARLIEST_SUPPORTED_DATE =
+		EARLIEST_SUPPORTED_DATE.minusDays(1);
+
+	private static final LocalDate LATEST_SUPPORTED_DATE = LocalDate.of(2100, 12, 31);
+
+	private static final LocalDate DAY_AFTER_LATEST_SUPPORTED_DATE = LATEST_SUPPORTED_DATE.plusDays(
+		1
+	);
+
+	private static final String DEADLINE_WINDOW_MESSAGE = "Deadline must be between 1900 and 2100";
 
 	private static final String NO_DATA_MESSAGE = "Target data is required";
 
@@ -110,6 +126,18 @@ class TargetValidationServiceTest {
 				createDtoWith(dto -> dto.setName(tooLongName())),
 				NAME_FIELD,
 				NAME_TOO_LONG_MESSAGE
+			),
+			new CreateRejection(
+				"400 on the deadline when it is one day before the supported window",
+				createDtoWith(dto -> dto.setDeadline(DAY_BEFORE_EARLIEST_SUPPORTED_DATE)),
+				DEADLINE_FIELD,
+				DEADLINE_WINDOW_MESSAGE
+			),
+			new CreateRejection(
+				"400 on the deadline when it is one day after the supported window",
+				createDtoWith(dto -> dto.setDeadline(DAY_AFTER_LATEST_SUPPORTED_DATE)),
+				DEADLINE_FIELD,
+				DEADLINE_WINDOW_MESSAGE
 			),
 			new CreateRejection(
 				"400 on the amount when it is missing",
@@ -199,6 +227,18 @@ class TargetValidationServiceTest {
 				NAME_TOO_LONG_MESSAGE
 			),
 			new UpdateRejection(
+				"400 on the deadline when it is one day before the supported window",
+				updateDtoWith(dto -> dto.setDeadline(DAY_BEFORE_EARLIEST_SUPPORTED_DATE)),
+				DEADLINE_FIELD,
+				DEADLINE_WINDOW_MESSAGE
+			),
+			new UpdateRejection(
+				"400 on the deadline when it is one day after the supported window",
+				updateDtoWith(dto -> dto.setDeadline(DAY_AFTER_LATEST_SUPPORTED_DATE)),
+				DEADLINE_FIELD,
+				DEADLINE_WINDOW_MESSAGE
+			),
+			new UpdateRejection(
 				"400 on the amount when it is missing",
 				updateDtoWith(dto -> dto.setTargetAmount(null)),
 				AMOUNT_FIELD,
@@ -270,6 +310,14 @@ class TargetValidationServiceTest {
 				createDtoWith(dto -> dto.setCurrentAmount(CURRENT_AMOUNT_AT_FOUR_DECIMALS))
 			),
 			new AcceptedCreateDto(
+				"the deadline sits at the earliest supported date",
+				createDtoWith(dto -> dto.setDeadline(EARLIEST_SUPPORTED_DATE))
+			),
+			new AcceptedCreateDto(
+				"the deadline sits at the latest supported date",
+				createDtoWith(dto -> dto.setDeadline(LATEST_SUPPORTED_DATE))
+			),
+			new AcceptedCreateDto(
 				"both amounts sit at the widest the money column holds",
 				createDtoWith(dto -> {
 					dto.setTargetAmount(AMOUNT_AT_NINETEEN_DIGITS);
@@ -298,6 +346,14 @@ class TargetValidationServiceTest {
 			new AcceptedUpdateDto(
 				"the current amount sits at four decimals",
 				updateDtoWith(dto -> dto.setCurrentAmount(CURRENT_AMOUNT_AT_FOUR_DECIMALS))
+			),
+			new AcceptedUpdateDto(
+				"the deadline sits at the earliest supported date",
+				updateDtoWith(dto -> dto.setDeadline(EARLIEST_SUPPORTED_DATE))
+			),
+			new AcceptedUpdateDto(
+				"the deadline sits at the latest supported date",
+				updateDtoWith(dto -> dto.setDeadline(LATEST_SUPPORTED_DATE))
 			),
 			new AcceptedUpdateDto(
 				"both amounts sit at the widest the money column holds",

@@ -77,6 +77,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -106,6 +107,9 @@ class UserServiceTest {
 	private static final String PICTURE_TOO_LARGE_MESSAGE =
 		"The picture is too large, choose a smaller one";
 
+	private static final String PICTURE_BUDGET_BUSY_MESSAGE =
+		"The picture service is busy, try again in a moment";
+
 	private static final int MAX_NAME_LENGTH = 100;
 
 	private static final String BLANK_NAME = "   ";
@@ -128,6 +132,12 @@ class UserServiceTest {
 	private static final int TRUNCATED_PNG_LENGTH = 64;
 
 	private static final int OVERSIZED_DIMENSION = 10_000;
+
+	private static final int PICTURE_CEILING_WIDTH = 6_000;
+
+	private static final int PICTURE_CEILING_HEIGHT = 4_000;
+
+	private static final int ONE_PIXEL = 1;
 
 	private static final int PROFILE_PICTURE_SIZE = 200;
 
@@ -282,6 +292,9 @@ class UserServiceTest {
 
 	@Mock
 	private PlatformTransactionManager transactionManager;
+
+	@Spy
+	private PictureDecodeBudget pictureDecodeBudget = new PictureDecodeBudget();
 
 	@InjectMocks
 	private UserService testSubject;
@@ -1020,6 +1033,20 @@ class UserServiceTest {
 	}
 
 	@Test
+	void exceedsPixelLimit_isFalseAtTheCeiling() {
+		assertThat(
+			UserService.exceedsPixelLimit(PICTURE_CEILING_WIDTH, PICTURE_CEILING_HEIGHT)
+		).isFalse();
+	}
+
+	@Test
+	void exceedsPixelLimit_isTrueOnePixelOverTheCeiling() {
+		assertThat(
+			UserService.exceedsPixelLimit(PICTURE_CEILING_WIDTH, PICTURE_CEILING_HEIGHT + ONE_PIXEL)
+		).isTrue();
+	}
+
+	@Test
 	void exceedsPixelLimit_isTrueAboveTheLimit() {
 		assertThat(UserService.exceedsPixelLimit(10_000, 5_000)).isTrue();
 	}
@@ -1073,6 +1100,66 @@ class UserServiceTest {
 			assertThat(expectedException.getField()).isEqualTo(FILE_FIELD);
 			assertThat(expectedException.getMessage()).isEqualTo(PICTURE_TOO_LARGE_MESSAGE);
 		});
+	}
+
+	@Test
+	void updatePicture_rejectsAnOversizedImage_beforeAcquiringTheDecodeBudget() {
+		// GIVEN
+		MultipartFile mockFile = buildPictureFile(oversizedPng());
+		pictureDecodeBudget.tryAcquire();
+
+		// WHEN / THEN
+		assertThatThrownBy(() ->
+			testSubject.updatePicture(UUID.randomUUID(), mockFile)
+		).isInstanceOfSatisfying(ValidationException.class, expectedException -> {
+			assertThat(expectedException.getField()).isEqualTo(FILE_FIELD);
+			assertThat(expectedException.getMessage()).isEqualTo(PICTURE_TOO_LARGE_MESSAGE);
+		});
+		assertThat(pictureDecodeBudget.availablePermits()).isZero();
+	}
+
+	@Test
+	void updatePicture_answersThePinned400_whenTheDecodeBudgetIsExhausted() throws IOException {
+		// GIVEN
+		MultipartFile mockFile = buildPictureFile(jpegBytes());
+		pictureDecodeBudget.tryAcquire();
+
+		// WHEN / THEN
+		assertThatThrownBy(() ->
+			testSubject.updatePicture(UUID.randomUUID(), mockFile)
+		).isInstanceOfSatisfying(ValidationException.class, expectedException -> {
+			assertThat(expectedException.getField()).isEqualTo(FILE_FIELD);
+			assertThat(expectedException.getMessage()).isEqualTo(PICTURE_BUDGET_BUSY_MESSAGE);
+		});
+	}
+
+	@Test
+	void updatePicture_releasesTheDecodeBudget_whenThePictureIsStored() throws IOException {
+		// GIVEN
+		UUID mockUserId = UUID.randomUUID();
+		User mockUser = userWithoutPicture();
+		MultipartFile mockFile = buildPictureFile(jpegBytes());
+		when(userRepository.findById(mockUserId)).thenReturn(Optional.of(mockUser));
+
+		// WHEN
+		testSubject.updatePicture(mockUserId, mockFile);
+
+		// THEN
+		verify(pictureDecodeBudget).release();
+		assertThat(pictureDecodeBudget.tryAcquire()).isTrue();
+	}
+
+	@Test
+	void updatePicture_releasesTheDecodeBudget_whenTheDecodeFails() {
+		// GIVEN
+		MultipartFile mockFile = buildPictureFile(pngWithoutScanData());
+
+		// WHEN / THEN
+		assertThatThrownBy(() -> testSubject.updatePicture(UUID.randomUUID(), mockFile)).isInstanceOf(
+			ValidationException.class
+		);
+		verify(pictureDecodeBudget).release();
+		assertThat(pictureDecodeBudget.tryAcquire()).isTrue();
 	}
 
 	@Test
@@ -1397,12 +1484,20 @@ class UserServiceTest {
 	}
 
 	private static byte[] oversizedPng() {
+		return pngWithOnlyHeader(OVERSIZED_DIMENSION, OVERSIZED_DIMENSION);
+	}
+
+	private static byte[] pngWithoutScanData() {
+		return pngWithOnlyHeader(TINY_PICTURE_WIDTH, TINY_PICTURE_HEIGHT);
+	}
+
+	private static byte[] pngWithOnlyHeader(int width, int height) {
 		ByteArrayOutputStream png = new ByteArrayOutputStream();
 		png.writeBytes(PNG_SIGNATURE);
 		byte[] chunkType = { 'I', 'H', 'D', 'R' };
 		ByteArrayOutputStream chunkData = new ByteArrayOutputStream();
-		writeBigEndianInt(chunkData, OVERSIZED_DIMENSION);
-		writeBigEndianInt(chunkData, OVERSIZED_DIMENSION);
+		writeBigEndianInt(chunkData, width);
+		writeBigEndianInt(chunkData, height);
 		chunkData.write(PNG_BIT_DEPTH);
 		chunkData.write(PNG_COLOR_TYPE_RGBA);
 		chunkData.write(PNG_COMPRESSION_DEFLATE);

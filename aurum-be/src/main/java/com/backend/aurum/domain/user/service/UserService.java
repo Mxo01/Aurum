@@ -69,6 +69,7 @@ public class UserService {
 	private final TargetRepository targetRepository;
 	private final CashFlowRepository cashFlowRepository;
 	private final PlatformTransactionManager transactionManager;
+	private final PictureDecodeBudget pictureDecodeBudget;
 
 	public User findOrCreate(String jwtId) {
 		log.debug("UserService#findOrCreate - Looking up user by jwtId={}", jwtId);
@@ -290,9 +291,9 @@ public class UserService {
 	private static final byte[] MAGIC_WEBP_RIFF = { 0x52, 0x49, 0x46, 0x46 };
 	private static final byte[] MAGIC_WEBP_TYPE = { 0x57, 0x45, 0x42, 0x50 };
 
-	// A 5 MB compressed image can decode to hundreds of megapixels and exhaust the
-	// heap before the crop to 200x200 ever happens.
-	private static final long MAX_IMAGE_PIXELS = 40_000_000L;
+	// A profile picture is cropped to 200x200, so 24 megapixels (a current phone camera's
+	// largest frame) is generous for the source while still bounding the decoded buffer.
+	private static final long MAX_IMAGE_PIXELS = 24_000_000L;
 
 	private boolean isValidImageBytes(byte[] bytes) {
 		if (bytes.length < 12) return false;
@@ -377,6 +378,18 @@ public class UserService {
 
 		assertImageDimensionsWithinLimit(bytes);
 
+		if (!pictureDecodeBudget.tryAcquire()) {
+			log.warn("UserService#processImage - Decode budget exhausted, rejecting the upload");
+			throw new ValidationException("file", "The picture service is busy, try again in a moment");
+		}
+		try {
+			return decodeAndEncodePicture(bytes);
+		} finally {
+			pictureDecodeBudget.release();
+		}
+	}
+
+	private String decodeAndEncodePicture(byte[] bytes) throws IOException {
 		// Read EXIF orientation before decoding the image
 		int orientation = 1;
 		try {
