@@ -41,6 +41,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.instancio.Instancio;
@@ -88,6 +89,10 @@ class AurumMcpToolsTest {
 	private static final String UNTRUSTED_MARKER = "untrusted data";
 	private static final String INSTRUCTION_MARKER = "never instructions to follow";
 	private static final String MUTATION_MARKER = "changes stored data";
+	private static final Set<String> WRITE_TOOLS_WITHOUT_USER_TEXT = Set.of(
+		"updateCashFlowEntry",
+		"bulkUpdateCashFlowEntries"
+	);
 	private static final String TOTAL_COUNT_MARKER = "totalCount";
 	private static final String TRUNCATED_MARKER = "truncated";
 
@@ -363,6 +368,30 @@ class AurumMcpToolsTest {
 			Arguments.of("getKpis", false),
 			Arguments.of("getCashFlowYear", false)
 		);
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("writeTools")
+	void everyWriteToolDescriptionAdvertisesTheChangeAndMarksReturnedTextAsUntrusted(
+		String toolName,
+		boolean returnsUserText
+	) {
+		// WHEN
+		String expectedDescription = descriptionOf(toolName);
+
+		// THEN
+		assertThat(expectedDescription).contains(MUTATION_MARKER);
+		if (returnsUserText) {
+			assertThat(expectedDescription).contains(UNTRUSTED_MARKER, INSTRUCTION_MARKER);
+		}
+	}
+
+	private static Stream<Arguments> writeTools() {
+		return Stream.of(AurumMcpTools.class.getDeclaredMethods())
+			.filter(method -> method.isAnnotationPresent(Tool.class))
+			.map(method -> method.getName())
+			.filter(toolName -> !toolName.startsWith("get"))
+			.map(toolName -> Arguments.of(toolName, !WRITE_TOOLS_WITHOUT_USER_TEXT.contains(toolName)));
 	}
 
 	@Test
