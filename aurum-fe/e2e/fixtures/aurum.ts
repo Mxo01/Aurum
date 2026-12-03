@@ -54,7 +54,19 @@ interface Asset {
 	paymentAmount: number | null;
 }
 
-function buildAsset(overrides: Partial<Asset> & Pick<Asset, "id" | "name">): Asset {
+interface Snapshot {
+	id: string;
+	assetId: string;
+	assetName: string | null;
+	referenceDate: string;
+	amountOriginalCurrency: number;
+	currency: string;
+	exchangeRateToBase: number;
+	amountBaseCurrency: number;
+	source: "USER" | "SCHEDULER";
+}
+
+export function buildAsset(overrides: Partial<Asset> & Pick<Asset, "id" | "name">): Asset {
 	const { id, name, ...rest } = overrides;
 	const category = categories.find(item => item.id === rest.categoryId) ?? categories[0];
 	return {
@@ -167,6 +179,8 @@ export class ApiMock {
 
 	lastCashflowYear: number | null = null;
 
+	snapshots: Snapshot[] = [];
+
 	async handle(route: Route) {
 		const request = route.request();
 		const url = new URL(request.url());
@@ -276,19 +290,39 @@ export class ApiMock {
 			return route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*" } });
 		}
 		if (path === "/categories") return this.json(route, categories);
-		if (path === "/snapshots" && method === "GET") return this.json(route, []);
+		if (path === "/snapshots" && method === "GET") {
+			const assetId = url.searchParams.get("assetId");
+			const scoped = assetId
+				? this.snapshots.filter(item => item.assetId === assetId)
+				: this.snapshots;
+			return this.json(route, scoped);
+		}
 		if (path === "/snapshots" && method === "POST") {
 			const body = await request.postDataJSON();
-			this.assets = this.assets.map(asset =>
-				asset.id === body.assetId
+			const asset = this.assets.find(item => item.id === body.assetId);
+			const exchangeRateToBase = body.exchangeRateToBase ?? 1;
+			const snapshot: Snapshot = {
+				id: `s${this.snapshots.length + 1}`,
+				assetId: body.assetId,
+				assetName: asset?.name ?? null,
+				referenceDate: body.referenceDate,
+				amountOriginalCurrency: body.amountOriginalCurrency,
+				currency: asset?.originalCurrency ?? profile.currency,
+				exchangeRateToBase,
+				amountBaseCurrency: body.amountOriginalCurrency * exchangeRateToBase,
+				source: "USER"
+			};
+			this.snapshots.push(snapshot);
+			this.assets = this.assets.map(item =>
+				item.id === body.assetId
 					? {
-							...asset,
+							...item,
 							latestValue: body.amountOriginalCurrency,
-							latestValueBase: body.amountOriginalCurrency
+							latestValueBase: snapshot.amountBaseCurrency
 						}
-					: asset
+					: item
 			);
-			return this.json(route, { id: "snapshot" });
+			return this.json(route, snapshot);
 		}
 
 		if (path.startsWith("/cashflows/")) {

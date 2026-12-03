@@ -6,6 +6,7 @@ export const queryKeys = {
 	assets: ["assets"] as const,
 	categories: ["categories"] as const,
 	snapshots: (assetId: string) => ["snapshots", assetId] as const,
+	snapshotsAll: ["snapshots", "all"] as const,
 	targets: ["targets"] as const,
 	cashflow: (year: number) => ["cashflow", year] as const
 };

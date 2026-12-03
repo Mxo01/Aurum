@@ -64,6 +64,12 @@ const AUTOMATIC_VALUE_TITLE =
 	"Value follows the automatic payment schedule and cannot be edited here.";
 const SCHEDULE_HINT = "Follows the automatic payment schedule";
 const NEXT_MORTGAGE_VALUE = 260_000;
+const UPDATE_MONTH_LABEL = "Update month";
+const ADD_ASSET_LABEL = "Add asset";
+const MONTHLY_SHEET_TITLE = /^Update [A-Z][a-z]+ \d{4}$/;
+const ACTION_WRAPPER_CLASSES = ["grid", "w-full", "grid-cols-2"] as const;
+const ADD_ASSET_BUTTON_CLASSES = ["col-span-2", "w-full"] as const;
+const UPDATABLE_ROW_COUNT = 3;
 
 function useAssetsFixture() {
 	server.use(http.get(`${env.apiUrl}/assets`, () => HttpResponse.json(mockAssets)));
@@ -717,5 +723,73 @@ describe("AssetsPage automatic liabilities", () => {
 			`€268,000.00${BASE_CURRENCY}`,
 			`€430,000.00${BASE_CURRENCY}`
 		]);
+	});
+});
+
+describe("AssetsPage monthly update", () => {
+	it("should open and close the monthly update sheet", async () => {
+		// GIVEN
+		useAssetsWithAutomaticLoanFixture();
+		const testSubject = AssetsPage;
+		renderWithProviders(createElement(testSubject), { route: "/assets" });
+		await screen.findAllByText("Apartment Berlin");
+
+		// WHEN
+		fireEvent.click(screen.getByRole("button", { name: UPDATE_MONTH_LABEL }));
+
+		// THEN
+		const sheet = await screen.findByRole("dialog");
+		expect(within(sheet).getByRole("heading", { name: MONTHLY_SHEET_TITLE })).toBeInTheDocument();
+
+		// WHEN
+		fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+
+		// THEN
+		await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+	});
+
+	it("should pass only the updatable assets to the monthly sheet", async () => {
+		// GIVEN
+		useAssetsWithAutomaticLoanFixture();
+		const testSubject = AssetsPage;
+		renderWithProviders(createElement(testSubject), { route: "/assets" });
+		await screen.findAllByText("Apartment Berlin");
+		fireEvent.click(screen.getByRole("button", { name: UPDATE_MONTH_LABEL }));
+		const sheet = await screen.findByRole("dialog");
+
+		// WHEN
+		const rowInputs = await within(sheet).findAllByRole("textbox");
+
+		// THEN
+		expect(within(sheet).getByLabelText(/^Apartment Berlin value for /)).toBeInTheDocument();
+		expect(within(sheet).getByLabelText(/^Mortgage value for /)).toBeInTheDocument();
+		expect(within(sheet).queryByText("Car Loan")).not.toBeInTheDocument();
+		expect(rowInputs).toHaveLength(UPDATABLE_ROW_COUNT);
+	});
+
+	it("should lay the header actions in the responsive wrapper", async () => {
+		// GIVEN
+		useAssetsFixture();
+		const testSubject = AssetsPage;
+		renderWithProviders(createElement(testSubject), { route: "/assets" });
+		await screen.findAllByText("Apartment Berlin");
+		const updateMonthButton = screen.getByRole("button", { name: UPDATE_MONTH_LABEL });
+
+		// WHEN
+		const actionWrapper = updateMonthButton.parentElement;
+
+		// THEN
+		expect(actionWrapper).not.toBeNull();
+		const wrapper = actionWrapper as HTMLElement;
+		expect(within(wrapper).getByRole("button", { name: UPDATE_MONTH_LABEL })).toBeInTheDocument();
+		expect(within(wrapper).getByRole("button", { name: /Categories/ })).toBeInTheDocument();
+		for (const className of ACTION_WRAPPER_CLASSES) {
+			expect(wrapper.classList.contains(className)).toBe(true);
+		}
+
+		const addAssetButton = within(wrapper).getByRole("button", { name: ADD_ASSET_LABEL });
+		for (const className of ADD_ASSET_BUTTON_CLASSES) {
+			expect(addAssetButton.classList.contains(className)).toBe(true);
+		}
 	});
 });

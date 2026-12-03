@@ -6,6 +6,51 @@ import { getApiErrorMessage } from "@/lib/api/errors";
 import { queryKeys } from "@/lib/api/keys";
 import type { CreateSnapshotDTO } from "@/lib/api/types";
 
+export interface MonthlySaveResult {
+	savedAssetIds: string[];
+	failedAssetIds: string[];
+}
+
+export function useAllSnapshots() {
+	const api = useApi();
+
+	return useQuery({
+		queryKey: queryKeys.snapshotsAll,
+		queryFn: async () => unwrap(await api.GET("/snapshots"))
+	});
+}
+
+export function useSaveMonthlySnapshots() {
+	const api = useApi();
+	const queryClient = useQueryClient();
+
+	return useMutation<MonthlySaveResult, Error, CreateSnapshotDTO[]>({
+		mutationFn: async bodies => {
+			const results = await Promise.allSettled(
+				bodies.map(async body => unwrap(await api.POST("/snapshots", { body })))
+			);
+
+			const savedAssetIds: string[] = [];
+			const failedAssetIds: string[] = [];
+
+			results.forEach((result, index) => {
+				const assetId = bodies[index]?.assetId;
+				if (!assetId) return;
+				if (result.status === "fulfilled") savedAssetIds.push(assetId);
+				else failedAssetIds.push(assetId);
+			});
+
+			return { savedAssetIds, failedAssetIds };
+		},
+		onSettled: () => {
+			void queryClient.invalidateQueries({ queryKey: queryKeys.assets });
+			void queryClient.invalidateQueries({ queryKey: queryKeys.snapshotsAll });
+			void queryClient.invalidateQueries({ queryKey: ["snapshots"] });
+			void queryClient.invalidateQueries({ queryKey: ["analytics"] });
+		}
+	});
+}
+
 export function useSnapshots(assetId: string | null) {
 	const api = useApi();
 

@@ -1,4 +1,4 @@
-import { Plus, Search, Tag, TrendingUp, TrendingDown, Wallet } from "lucide-react";
+import { CalendarRange, Plus, Search, Tag, TrendingUp, TrendingDown, Wallet } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { EmptyState } from "@/components/app/empty-state";
@@ -35,6 +35,7 @@ import {
 	useUpdateCurrentValue
 } from "./api";
 import { SnapshotsSheet } from "@/features/snapshots/snapshots-sheet";
+import { MonthlyUpdateSheet } from "@/features/snapshots/monthly-update-sheet";
 
 type TypeFilter = "ALL" | "ASSET" | "LIABILITY";
 
@@ -63,6 +64,7 @@ export function AssetsPage() {
 	const [historyOpen, setHistoryOpen] = useState(false);
 	const [historyAsset, setHistoryAsset] = useState<AssetDTO | null>(null);
 	const [categoriesOpen, setCategoriesOpen] = useState(false);
+	const [monthlyOpen, setMonthlyOpen] = useState(false);
 	const [deleteTarget, setDeleteTarget] = useState<AssetDTO | null>(null);
 
 	const createFromUrl = searchParams.get("new") === "1";
@@ -139,17 +141,28 @@ export function AssetsPage() {
 				title="Assets"
 				description="Everything you own and owe, in one list."
 				actions={
-					<>
+					<div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
 						<Button
 							variant="outline"
+							className="w-full sm:w-auto"
+							onClick={() => setMonthlyOpen(true)}
+						>
+							<CalendarRange className="size-4" /> Update month
+						</Button>
+						<Button
+							variant="outline"
+							className="w-full sm:w-auto"
 							onClick={() => setCategoriesOpen(true)}
 						>
 							<Tag className="size-4" /> Categories
 						</Button>
-						<Button onClick={openCreate}>
+						<Button
+							className="col-span-2 w-full sm:col-span-1 sm:w-auto"
+							onClick={openCreate}
+						>
 							<Plus className="size-4" /> Add asset
 						</Button>
-					</>
+					</div>
 				}
 			/>
 
@@ -294,6 +307,12 @@ export function AssetsPage() {
 			<CategoriesSheet
 				open={isCategoriesOpen}
 				onOpenChange={() => closeCategories()}
+			/>
+
+			<MonthlyUpdateSheet
+				open={monthlyOpen}
+				onOpenChange={setMonthlyOpen}
+				assets={allAssets}
 			/>
 
 			<AlertDialog
