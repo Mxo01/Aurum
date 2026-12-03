@@ -130,4 +130,16 @@ class JwtConverterTest {
 			BadCredentialsException.class
 		);
 	}
+
+	@Test
+	void convert_rejectsTokensWithABlankSubject() {
+		// GIVEN
+		Jwt mockJwt = mock(Jwt.class);
+		when(mockJwt.getSubject()).thenReturn("   ");
+
+		// WHEN / THEN
+		assertThatThrownBy(() -> testSubject.convert(mockJwt)).isInstanceOf(
+			BadCredentialsException.class
+		);
+	}
 }

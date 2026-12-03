@@ -182,6 +182,16 @@
 						<goals>
 							<goal>report</goal>
 						</goals>
+						<configuration>
+							<!--
+								The launcher rethrows every startup failure and JaCoCo only records a
+								class once a method returns, so AurumApplication is unmeasurable in CI
+								without a live database and Auth0. This is the only exclusion.
+							-->
+							<excludes>
+								<exclude>com/backend/aurum/AurumApplication.class</exclude>
+							</excludes>
+						</configuration>
 					</execution>
 				</executions>
 			</plugin>

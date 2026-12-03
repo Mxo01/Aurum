@@ -6,6 +6,7 @@ import com.backend.aurum.domain.user.enums.Currency;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
@@ -86,6 +87,21 @@ class AssetTest {
 		// THEN
 		assertThat(expectedJson.has(LIABILITY_TYPE_PROPERTY)).isTrue();
 		assertThat(expectedJson.has(LIABILITY_PROPERTY)).isFalse();
+	}
+
+	@Test
+	void onCreate_stampsTheCreatedAtTimestamp() {
+		// GIVEN
+		Asset testSubject = new Asset();
+		LocalDateTime beforeCreate = LocalDateTime.now();
+
+		// WHEN
+		testSubject.onCreate();
+
+		// THEN
+		LocalDateTime expectedCreatedAt = testSubject.getCreatedAt();
+		assertThat(expectedCreatedAt).isNotNull().isAfterOrEqualTo(beforeCreate);
+		assertThat(expectedCreatedAt).isBeforeOrEqualTo(LocalDateTime.now());
 	}
 
 	private Asset buildAsset(AssetType categoryType, LiabilityType liabilityType) {

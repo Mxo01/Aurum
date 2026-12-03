@@ -180,6 +180,36 @@ class UserServiceTest {
 		'P'
 	};
 
+	private static final byte[] RIFF_NON_WEBP_HEADER = {
+		'R',
+		'I',
+		'F',
+		'F',
+		0,
+		0,
+		0,
+		0,
+		'W',
+		'E',
+		'B',
+		'X'
+	};
+
+	private static final byte[] UNRECOGNIZED_IMAGE_HEADER = {
+		'B',
+		'Y',
+		'T',
+		'E',
+		'S',
+		' ',
+		'O',
+		'F',
+		' ',
+		'T',
+		'E',
+		'X'
+	};
+
 	private static final int ORIENTATION_UNKNOWN = 9;
 
 	private static final byte[] EXIF_PREFIX = { 'E', 'x', 'i', 'f', 0, 0 };
@@ -1213,6 +1243,36 @@ class UserServiceTest {
 	void updatePicture_answersThePinned400_whenTheWebpHeaderHasNoReader() {
 		// GIVEN
 		MultipartFile mockFile = buildPictureFile(webpHeader());
+		UUID mockUserId = UUID.randomUUID();
+
+		// WHEN / THEN
+		assertThatThrownBy(() ->
+			testSubject.updatePicture(mockUserId, mockFile)
+		).isInstanceOfSatisfying(ValidationException.class, expectedException -> {
+			assertThat(expectedException.getField()).isEqualTo(FILE_FIELD);
+			assertThat(expectedException.getMessage()).isEqualTo(NOT_AN_IMAGE_MESSAGE);
+		});
+	}
+
+	@Test
+	void updatePicture_answersThePinned400_whenTheRiffContainerIsNotWebp() {
+		// GIVEN
+		MultipartFile mockFile = buildPictureFile(RIFF_NON_WEBP_HEADER);
+		UUID mockUserId = UUID.randomUUID();
+
+		// WHEN / THEN
+		assertThatThrownBy(() ->
+			testSubject.updatePicture(mockUserId, mockFile)
+		).isInstanceOfSatisfying(ValidationException.class, expectedException -> {
+			assertThat(expectedException.getField()).isEqualTo(FILE_FIELD);
+			assertThat(expectedException.getMessage()).isEqualTo(NOT_AN_IMAGE_MESSAGE);
+		});
+	}
+
+	@Test
+	void updatePicture_answersThePinned400_whenNoMagicSignatureMatches() {
+		// GIVEN
+		MultipartFile mockFile = buildPictureFile(UNRECOGNIZED_IMAGE_HEADER);
 		UUID mockUserId = UUID.randomUUID();
 
 		// WHEN / THEN

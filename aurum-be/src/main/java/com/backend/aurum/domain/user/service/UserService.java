@@ -306,7 +306,6 @@ public class UserService {
 	}
 
 	private boolean startsWith(byte[] data, byte[] prefix) {
-		if (data.length < prefix.length) return false;
 		for (int i = 0; i < prefix.length; i++) {
 			if (data[i] != prefix[i]) return false;
 		}
@@ -314,7 +313,6 @@ public class UserService {
 	}
 
 	private boolean matchesAt(byte[] data, int offset, byte[] pattern) {
-		if (data.length < offset + pattern.length) return false;
 		for (int i = 0; i < pattern.length; i++) {
 			if (data[offset + i] != pattern[i]) return false;
 		}
@@ -327,13 +325,6 @@ public class UserService {
 
 	private void assertImageDimensionsWithinLimit(byte[] bytes) throws IOException {
 		try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
-			if (input == null) {
-				throw new ValidationException(
-					"file",
-					"The picture must be a JPEG, PNG, GIF, BMP, or WebP image"
-				);
-			}
-
 			Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
 			if (!readers.hasNext()) {
 				throw new ValidationException(
@@ -403,13 +394,6 @@ public class UserService {
 		}
 
 		BufferedImage original = ImageIO.read(new ByteArrayInputStream(bytes));
-		if (original == null) {
-			log.warn("UserService#processImage - Could not decode image, unsupported format");
-			throw new ValidationException(
-				"file",
-				"The picture must be a JPEG, PNG, GIF, BMP, or WebP image"
-			);
-		}
 
 		log.debug(
 			"UserService#processImage - Image decoded: {}x{}, EXIF orientation={}",
@@ -441,9 +425,6 @@ public class UserService {
 		// Encode as JPEG at 85% quality
 		ByteArrayOutputStream baos = new ByteArrayOutputStream();
 		Iterator<ImageWriter> imageWriters = ImageIO.getImageWritersByFormatName("jpeg");
-		if (!imageWriters.hasNext()) {
-			throw new RuntimeException("No JPEG image writer available in this JVM");
-		}
 		ImageWriter writer = imageWriters.next();
 		ImageWriteParam param = writer.getDefaultWriteParam();
 		param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
@@ -464,11 +445,9 @@ public class UserService {
 	 * filters a subset, and a JPEG or PNG source (TYPE_3BYTE_BGR) made it throw for 2..8.
 	 */
 	private BufferedImage applyOrientation(BufferedImage image, int orientation) {
-		if (orientation < 2 || orientation > 8) return image;
-
 		int w = image.getWidth();
 		int h = image.getHeight();
-		boolean swapDimensions = orientation >= 5;
+		boolean swapDimensions = orientation >= 5 && orientation <= 8;
 		BufferedImage result = new BufferedImage(
 			swapDimensions ? h : w,
 			swapDimensions ? w : h,
