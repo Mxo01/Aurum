@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.notNull;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -12,10 +13,11 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import com.auth0.client.mgmt.ManagementAPI;
-import com.auth0.client.mgmt.UsersEntity;
+import com.auth0.client.mgmt.ManagementApi;
+import com.auth0.client.mgmt.UsersClient;
+import com.auth0.client.mgmt.core.ManagementApiException;
+import com.auth0.client.mgmt.types.UpdateUserRequestContent;
 import com.auth0.exception.Auth0Exception;
-import com.auth0.net.Request;
 import com.backend.aurum.domain.analytics.model.Target;
 import com.backend.aurum.domain.analytics.repository.TargetRepository;
 import com.backend.aurum.domain.asset.model.Asset;
@@ -198,6 +200,8 @@ class UserServiceTest {
 	private static final String MISSING_LOCALE_MESSAGE = "Select a language";
 
 	private static final String UNPROCESSABLE_PICTURE_MESSAGE = "The picture could not be processed";
+
+	private static final int AUTH0_ERROR_STATUS = 500;
 
 	private static final String FORGED_LINE_BREAK = "\n";
 
@@ -387,19 +391,17 @@ class UserServiceTest {
 		// GIVEN
 		UUID mockUserId = UUID.randomUUID();
 		String mockJwtId = "auth0|delete";
-		ManagementAPI mockMgmt = org.mockito.Mockito.mock(ManagementAPI.class);
-		UsersEntity mockUsers = org.mockito.Mockito.mock(UsersEntity.class);
-		Request<Void> mockRequest = org.mockito.Mockito.mock(Request.class);
+		ManagementApi mockMgmt = org.mockito.Mockito.mock(ManagementApi.class);
+		UsersClient mockUsers = org.mockito.Mockito.mock(UsersClient.class);
 		when(auth0ManagementService.getManagementAPI()).thenReturn(mockMgmt);
 		when(mockMgmt.users()).thenReturn(mockUsers);
-		when(mockUsers.delete(mockJwtId)).thenReturn(mockRequest);
 
 		// WHEN
 		testSubject.deleteUser(mockUserId, mockJwtId);
 
 		// THEN
 		verify(userRepository).deleteById(mockUserId);
-		verify(mockRequest).execute();
+		verify(mockUsers).delete(mockJwtId);
 	}
 
 	@Test
@@ -407,13 +409,13 @@ class UserServiceTest {
 		// GIVEN
 		UUID mockUserId = UUID.randomUUID();
 		String mockJwtId = "auth0|faildelete";
-		ManagementAPI mockMgmt = org.mockito.Mockito.mock(ManagementAPI.class);
-		UsersEntity mockUsers = org.mockito.Mockito.mock(UsersEntity.class);
-		Request<Void> mockRequest = org.mockito.Mockito.mock(Request.class);
+		ManagementApi mockMgmt = org.mockito.Mockito.mock(ManagementApi.class);
+		UsersClient mockUsers = org.mockito.Mockito.mock(UsersClient.class);
 		when(auth0ManagementService.getManagementAPI()).thenReturn(mockMgmt);
 		when(mockMgmt.users()).thenReturn(mockUsers);
-		when(mockUsers.delete(mockJwtId)).thenReturn(mockRequest);
-		when(mockRequest.execute()).thenThrow(new Auth0Exception("Auth0 error"));
+		doThrow(new ManagementApiException("Auth0 error", AUTH0_ERROR_STATUS, null))
+			.when(mockUsers)
+			.delete(mockJwtId);
 
 		// WHEN / THEN
 		assertThatThrownBy(() -> testSubject.deleteUser(mockUserId, mockJwtId)).isInstanceOf(
@@ -742,18 +744,16 @@ class UserServiceTest {
 		// GIVEN
 		String mockJwtId = "auth0|user";
 		UpdateNameDTO mockDto = new UpdateNameDTO("New Name");
-		ManagementAPI mockMgmt = org.mockito.Mockito.mock(ManagementAPI.class);
-		UsersEntity mockUsers = org.mockito.Mockito.mock(UsersEntity.class);
-		Request<com.auth0.json.mgmt.users.User> mockRequest = org.mockito.Mockito.mock(Request.class);
+		ManagementApi mockMgmt = org.mockito.Mockito.mock(ManagementApi.class);
+		UsersClient mockUsers = org.mockito.Mockito.mock(UsersClient.class);
 		when(auth0ManagementService.getManagementAPI()).thenReturn(mockMgmt);
 		when(mockMgmt.users()).thenReturn(mockUsers);
 		when(
 			mockUsers.update(
 				org.mockito.ArgumentMatchers.eq(mockJwtId),
-				org.mockito.ArgumentMatchers.notNull()
+				org.mockito.ArgumentMatchers.<UpdateUserRequestContent>notNull()
 			)
-		).thenReturn(mockRequest);
-		when(mockRequest.execute()).thenThrow(new Auth0Exception("update failed"));
+		).thenThrow(new ManagementApiException("update failed", AUTH0_ERROR_STATUS, null));
 
 		// WHEN / THEN
 		assertThatThrownBy(() -> testSubject.updateAuth0Name(mockJwtId, mockDto)).isInstanceOf(
@@ -796,27 +796,26 @@ class UserServiceTest {
 		// GIVEN
 		String mockJwtId = "auth0|user";
 		UpdateNameDTO mockDto = new UpdateNameDTO(VALID_NAME);
-		ManagementAPI mockMgmt = org.mockito.Mockito.mock(ManagementAPI.class);
-		UsersEntity mockUsers = org.mockito.Mockito.mock(UsersEntity.class);
-		Request<com.auth0.json.mgmt.users.User> mockRequest = org.mockito.Mockito.mock(Request.class);
-		AtomicReference<com.auth0.json.mgmt.users.User> stubbedSentUser = new AtomicReference<>();
+		ManagementApi mockMgmt = org.mockito.Mockito.mock(ManagementApi.class);
+		UsersClient mockUsers = org.mockito.Mockito.mock(UsersClient.class);
+		AtomicReference<UpdateUserRequestContent> stubbedSentUser = new AtomicReference<>();
 		when(auth0ManagementService.getManagementAPI()).thenReturn(mockMgmt);
 		when(mockMgmt.users()).thenReturn(mockUsers);
 		when(
 			mockUsers.update(
 				org.mockito.ArgumentMatchers.eq(mockJwtId),
-				org.mockito.ArgumentMatchers.notNull()
+				org.mockito.ArgumentMatchers.<UpdateUserRequestContent>notNull()
 			)
 		).thenAnswer(invocation -> {
 			stubbedSentUser.set(invocation.getArgument(1));
-			return mockRequest;
+			return null;
 		});
 
 		// WHEN
 		testSubject.updateAuth0Name(mockJwtId, mockDto);
 
 		// THEN
-		assertThat(stubbedSentUser.get().getName()).isEqualTo(VALID_NAME);
+		assertThat(stubbedSentUser.get().getName().getValueOrNull()).isEqualTo(VALID_NAME);
 	}
 
 	@Test
@@ -824,7 +823,7 @@ class UserServiceTest {
 		// GIVEN
 		UUID mockUserId = UUID.randomUUID();
 		String mockJwtId = "auth0|delete";
-		stubAuth0Deletion(mockJwtId);
+		stubAuth0Deletion();
 
 		// WHEN
 		testSubject.deleteUser(mockUserId, mockJwtId);
@@ -840,7 +839,10 @@ class UserServiceTest {
 	void deleteUser_keepsTheAuth0SubjectOutOfTheErrorLog_whenAuth0Fails() throws Auth0Exception {
 		// GIVEN
 		String mockJwtId = "auth0|faildelete";
-		when(stubAuth0Deletion(mockJwtId).execute()).thenThrow(new Auth0Exception("deletion failed"));
+		UsersClient mockUsers = stubAuth0Deletion();
+		doThrow(new ManagementApiException("deletion failed", AUTH0_ERROR_STATUS, null))
+			.when(mockUsers)
+			.delete(mockJwtId);
 
 		// WHEN / THEN
 		assertThatThrownBy(() -> testSubject.deleteUser(UUID.randomUUID(), mockJwtId)).isInstanceOf(
@@ -855,7 +857,7 @@ class UserServiceTest {
 	void updateAuth0Name_keepsTheAuth0SubjectOutOfTheVisibleLog() throws Auth0Exception {
 		// GIVEN
 		String mockJwtId = "auth0|user";
-		stubAuth0NameUpdate(mockJwtId);
+		stubAuth0NameUpdate();
 
 		// WHEN
 		testSubject.updateAuth0Name(mockJwtId, new UpdateNameDTO(VALID_NAME));
@@ -870,7 +872,10 @@ class UserServiceTest {
 	void updateAuth0Name_keepsTheAuth0SubjectOutOfTheErrorLog_whenAuth0Fails() throws Auth0Exception {
 		// GIVEN
 		String mockJwtId = "auth0|failedname";
-		when(stubAuth0NameUpdate(mockJwtId).execute()).thenThrow(new Auth0Exception("update failed"));
+		UsersClient mockUsers = stubAuth0NameUpdate();
+		doThrow(new ManagementApiException("update failed", AUTH0_ERROR_STATUS, null))
+			.when(mockUsers)
+			.update(eq(mockJwtId), org.mockito.ArgumentMatchers.<UpdateUserRequestContent>notNull());
 
 		// WHEN / THEN
 		assertThatThrownBy(() ->
@@ -919,25 +924,20 @@ class UserServiceTest {
 		assertThat(loggedMessagesAt(DETAIL_LOG_LEVEL)).anyMatch(message -> message.contains(mockJwtId));
 	}
 
-	private Request<Void> stubAuth0Deletion(String jwtId) throws Auth0Exception {
-		ManagementAPI mockMgmt = mock(ManagementAPI.class);
-		UsersEntity mockUsers = mock(UsersEntity.class);
-		Request<Void> mockRequest = mock(Request.class);
+	private UsersClient stubAuth0Deletion() throws Auth0Exception {
+		ManagementApi mockMgmt = mock(ManagementApi.class);
+		UsersClient mockUsers = mock(UsersClient.class);
 		when(auth0ManagementService.getManagementAPI()).thenReturn(mockMgmt);
 		when(mockMgmt.users()).thenReturn(mockUsers);
-		when(mockUsers.delete(jwtId)).thenReturn(mockRequest);
-		return mockRequest;
+		return mockUsers;
 	}
 
-	private Request<com.auth0.json.mgmt.users.User> stubAuth0NameUpdate(String jwtId)
-		throws Auth0Exception {
-		ManagementAPI mockMgmt = mock(ManagementAPI.class);
-		UsersEntity mockUsers = mock(UsersEntity.class);
-		Request<com.auth0.json.mgmt.users.User> mockRequest = mock(Request.class);
+	private UsersClient stubAuth0NameUpdate() throws Auth0Exception {
+		ManagementApi mockMgmt = mock(ManagementApi.class);
+		UsersClient mockUsers = mock(UsersClient.class);
 		when(auth0ManagementService.getManagementAPI()).thenReturn(mockMgmt);
 		when(mockMgmt.users()).thenReturn(mockUsers);
-		when(mockUsers.update(eq(jwtId), notNull())).thenReturn(mockRequest);
-		return mockRequest;
+		return mockUsers;
 	}
 
 	private List<String> loggedMessagesAtOrAbove(Level level) {

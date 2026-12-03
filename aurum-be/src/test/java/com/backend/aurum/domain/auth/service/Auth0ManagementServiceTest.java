@@ -2,6 +2,7 @@ package com.backend.aurum.domain.auth.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.auth0.client.mgmt.ManagementApi;
 import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,5 +36,18 @@ class Auth0ManagementServiceTest {
 
 		// THEN
 		assertThat(expectedToken).isEqualTo(stubbedToken);
+	}
+
+	@Test
+	void getManagementAPI_buildsAClient_whenTheCachedTokenIsStillValid() throws Exception {
+		// GIVEN
+		ReflectionTestUtils.setField(testSubject, "cachedToken", "cached_token_value");
+		ReflectionTestUtils.setField(testSubject, "expiresAt", Instant.now().plusSeconds(300));
+
+		// WHEN
+		ManagementApi expectedClient = testSubject.getManagementAPI();
+
+		// THEN
+		assertThat(expectedClient).isNotNull();
 	}
 }
