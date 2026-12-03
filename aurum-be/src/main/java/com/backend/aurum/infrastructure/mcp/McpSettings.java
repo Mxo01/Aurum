@@ -2,6 +2,9 @@ package com.backend.aurum.infrastructure.mcp;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.Arrays;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -18,6 +21,9 @@ import org.springframework.util.StringUtils;
 @Component
 public class McpSettings {
 
+	private static final String AUDIENCE_COLLISION =
+		"mcp.audience must differ from the web audience, or a browser token would be accepted by the MCP endpoint";
+
 	private final String resourceUrl;
 	private final String audience;
 	private final String issuer;
@@ -26,16 +32,35 @@ public class McpSettings {
 	public McpSettings(
 		@Value("${mcp.resource-url}") String resourceUrl,
 		@Value("${mcp.audience:}") String audience,
-		@Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}") String issuer
+		@Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}") String issuer,
+		@Value("${spring.security.oauth2.resourceserver.jwt.audiences:}") String webAudiences
 	) {
 		this.resourceUrl = McpResourceMetadata.canonicalResource(resourceUrl);
+		boolean configuredAudience = StringUtils.hasText(audience);
 		// The audience must match the token's `aud` claim byte for byte, so it is
 		// validated but never normalized. Only the resource URI is canonicalized.
-		this.audience = StringUtils.hasText(audience)
+		this.audience = configuredAudience
 			? McpResourceMetadata.resourceUri(audience).toString()
 			: this.resourceUrl;
+		// An explicit audience equal to the web one would let a browser token through the
+		// MCP decoder, which is exactly the boundary the separate resource is for. The
+		// default is exempt: it only echoes the resource URI the operator already chose.
+		if (configuredAudience && webAudienceValues(webAudiences).contains(this.audience)) {
+			throw new IllegalArgumentException(AUDIENCE_COLLISION);
+		}
 		this.issuer = canonicalIssuer(issuer);
 		this.metadataUrl = McpResourceMetadata.protectedResourceMetadataUrl(this.resourceUrl);
+	}
+
+	private static Set<String> webAudienceValues(String raw) {
+		if (!StringUtils.hasText(raw)) {
+			return Set.of();
+		}
+
+		return Arrays.stream(raw.split(","))
+			.map(String::trim)
+			.filter(StringUtils::hasText)
+			.collect(Collectors.toUnmodifiableSet());
 	}
 
 	private static String canonicalIssuer(String issuer) {
