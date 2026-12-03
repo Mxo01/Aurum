@@ -6,6 +6,7 @@ import com.backend.aurum.domain.asset.model.LiabilityConfiguration;
 import com.backend.aurum.domain.shared.exception.ValidationException;
 import com.backend.aurum.domain.shared.validation.AmountRules;
 import java.time.Clock;
+import java.time.LocalDate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -64,6 +65,10 @@ public class AssetValidationService {
 	 * apply to both.
 	 */
 	private void validateOpeningSnapshot(CreateAssetDTO dto, LiabilityConfiguration liability) {
+		if (dto.getReferenceDate() != null) {
+			requireReferenceDateWithinSupportedWindow(dto.getReferenceDate());
+		}
+
 		if (liability.isAutomatic()) {
 			validateAutomaticOpeningSnapshot(dto);
 			AmountRules.requireAmount(dto.getInitialValue(), "initialValue", "Amount");
@@ -76,6 +81,16 @@ public class AssetValidationService {
 
 		AmountRules.requireNonNegative(dto.getInitialValue(), "initialValue", "Amount");
 		AmountRules.requireAmount(dto.getInitialValue(), "initialValue", "Amount");
+	}
+
+	/**
+	 * The opening value date keys an exchange rate and feeds the projections, so the supported
+	 * window keeps both the cache key space and the expanded date ranges bounded.
+	 */
+	private void requireReferenceDateWithinSupportedWindow(LocalDate referenceDate) {
+		if (ReferenceDatePolicy.isOutsideSupportedWindow(referenceDate)) {
+			throw new ValidationException("referenceDate", "Value date must be between 1900 and 2100");
+		}
 	}
 
 	private void validateAutomaticOpeningSnapshot(CreateAssetDTO dto) {

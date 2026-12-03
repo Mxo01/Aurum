@@ -120,6 +120,20 @@ class AssetValidationServiceTest {
 
 	private static final String OPENING_VALUE_TOO_LARGE_MESSAGE = "Amount is too large";
 
+	private static final LocalDate EARLIEST_SUPPORTED_DATE = LocalDate.of(1900, 1, 1);
+
+	private static final LocalDate DAY_BEFORE_EARLIEST_SUPPORTED_DATE =
+		EARLIEST_SUPPORTED_DATE.minusDays(1);
+
+	private static final LocalDate LATEST_SUPPORTED_DATE = LocalDate.of(2100, 12, 31);
+
+	private static final LocalDate DAY_AFTER_LATEST_SUPPORTED_DATE = LATEST_SUPPORTED_DATE.plusDays(
+		1
+	);
+
+	private static final String REFERENCE_DATE_WINDOW_MESSAGE =
+		"Value date must be between 1900 and 2100";
+
 	@Mock
 	private Clock clock;
 
@@ -177,6 +191,18 @@ class AssetValidationServiceTest {
 				(Consumer<CreateAssetDTO>) dto -> dto.setName(NAME_OVER_MAX_LENGTH),
 				NAME_TOO_LONG_MESSAGE,
 				NAME_FIELD
+			),
+			Arguments.of(
+				"a reference date one day before the supported window",
+				(Consumer<CreateAssetDTO>) dto -> dto.setReferenceDate(DAY_BEFORE_EARLIEST_SUPPORTED_DATE),
+				REFERENCE_DATE_WINDOW_MESSAGE,
+				REFERENCE_DATE_FIELD
+			),
+			Arguments.of(
+				"a reference date one day after the supported window",
+				(Consumer<CreateAssetDTO>) dto -> dto.setReferenceDate(DAY_AFTER_LATEST_SUPPORTED_DATE),
+				REFERENCE_DATE_WINDOW_MESSAGE,
+				REFERENCE_DATE_FIELD
 			),
 			Arguments.of(
 				"a null category",
@@ -521,6 +547,23 @@ class AssetValidationServiceTest {
 
 		// WHEN / THEN
 		assertThatCode(() -> testSubject.validate(mockDto)).doesNotThrowAnyException();
+	}
+
+	@ParameterizedTest(name = "create: an opening snapshot dated {0} sits at the window endpoint")
+	@MethodSource("supportedWindowEndpoints")
+	void validate_createDto_acceptsAReferenceDateAtTheSupportedWindowEndpoints(
+		LocalDate referenceDate
+	) {
+		// GIVEN
+		CreateAssetDTO mockDto = buildCreateDto();
+		mockDto.setReferenceDate(referenceDate);
+
+		// WHEN / THEN
+		assertThatCode(() -> testSubject.validate(mockDto)).doesNotThrowAnyException();
+	}
+
+	static Stream<LocalDate> supportedWindowEndpoints() {
+		return Stream.of(EARLIEST_SUPPORTED_DATE, LATEST_SUPPORTED_DATE);
 	}
 
 	static Stream<LocalDate> toleratedReferenceDates() {

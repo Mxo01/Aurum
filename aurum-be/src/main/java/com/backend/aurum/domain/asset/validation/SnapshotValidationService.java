@@ -32,6 +32,7 @@ public class SnapshotValidationService {
 		if (dto.getReferenceDate() == null) {
 			throw new ValidationException("referenceDate", "Value date is required");
 		}
+		requireReferenceDateWithinSupportedWindow(dto.getReferenceDate());
 		if (dto.getAmountOriginalCurrency() == null) {
 			throw new ValidationException("amountOriginalCurrency", "Amount is required");
 		}
@@ -72,6 +73,7 @@ public class SnapshotValidationService {
 		if (dto.getReferenceDate() == null) {
 			throw new ValidationException("referenceDate", "Value date is required");
 		}
+		requireReferenceDateWithinSupportedWindow(dto.getReferenceDate());
 		if (dto.getAmountOriginalCurrency() == null) {
 			throw new ValidationException("amountOriginalCurrency", "Amount is required");
 		}
@@ -100,6 +102,16 @@ public class SnapshotValidationService {
 
 		requireOwnership(asset, userId);
 		requireNoFutureReferenceDateForAutomaticLiability(asset, dto.getReferenceDate());
+	}
+
+	/**
+	 * Every stored value date keys an exchange rate and feeds the projections, so the supported
+	 * window keeps both the cache key space and the expanded date ranges bounded.
+	 */
+	private void requireReferenceDateWithinSupportedWindow(LocalDate referenceDate) {
+		if (ReferenceDatePolicy.isOutsideSupportedWindow(referenceDate)) {
+			throw new ValidationException("referenceDate", "Value date must be between 1900 and 2100");
+		}
 	}
 
 	private void requireOwnership(Asset asset, UUID userId) {
