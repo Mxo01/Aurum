@@ -7,6 +7,7 @@ import {
 	Repeat,
 	Trash2
 } from "lucide-react";
+import { CategoryIcon } from "@/components/app/category-icon";
 import { Delta } from "@/components/app/delta";
 import { EditableText } from "@/components/app/editable-text";
 import { EditableValue } from "@/components/app/editable-value";
@@ -19,7 +20,6 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu";
-import { CategoryIcon } from "@/features/categories/icon-map";
 import type { AssetDTO } from "@/lib/api/types";
 import { ASSET_TYPE, LIABILITY_TYPE } from "@/lib/api/types";
 import { assetTrend } from "@/lib/format/asset";

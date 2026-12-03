@@ -1,5 +1,7 @@
 import { Lock, Pencil, Plus, Trash2 } from "lucide-react";
 import { createElement, useState, type FormEvent } from "react";
+import { CategoryIcon } from "@/components/app/category-icon";
+import { CATEGORY_ICON_OPTIONS } from "@/components/app/category-icon-options";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -35,8 +37,6 @@ import type { AssetCategoryDTO, AssetType } from "@/lib/api/types";
 import { ASSET_TYPE } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 import { MESSAGE } from "@/lib/validation";
-import { CategoryIcon } from "./icon-map";
-import { CATEGORY_ICON_OPTIONS } from "./icon-options";
 import { useCategories, useCreateCategory, useDeleteCategory, useUpdateCategory } from "./api";
 
 const NAME_MAX_LENGTH = 100;
