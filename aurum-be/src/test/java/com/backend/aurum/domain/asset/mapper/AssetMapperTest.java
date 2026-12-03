@@ -346,6 +346,18 @@ class AssetMapperTest {
 		verifyNoInteractions(categoryRepository);
 	}
 
+	@Test
+	void toUpdate_rejectsANullUserId_whenTheBodyCarriesNoCategoryId() {
+		// GIVEN
+		UpdateAssetDTO mockDto = buildUpdateDto();
+
+		// WHEN / THEN
+		assertThatThrownBy(() -> testSubject.toUpdate(mockDto, null))
+			.isInstanceOf(NullPointerException.class)
+			.hasMessage(USER_ID_FIELD);
+		verifyNoInteractions(categoryRepository, userRepository);
+	}
+
 	@ParameterizedTest(name = "{0}")
 	@MethodSource("liabilityIntentInputs")
 	void toUpdate_mapsTheLiabilityFieldPresenceToTheIntent(

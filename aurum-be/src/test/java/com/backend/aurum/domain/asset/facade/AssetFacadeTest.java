@@ -2,9 +2,13 @@ package com.backend.aurum.domain.asset.facade;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.backend.aurum.domain.asset.dto.AssetDTO;
@@ -27,10 +31,12 @@ import com.backend.aurum.domain.asset.validation.AssetValidationService;
 import com.backend.aurum.domain.shared.currency.CurrencyConversionService;
 import com.backend.aurum.domain.shared.currency.RateBook;
 import com.backend.aurum.domain.shared.exception.NotFoundException;
+import com.backend.aurum.domain.shared.exception.ValidationException;
 import com.backend.aurum.domain.shared.port.ExchangeRateProvider;
 import com.backend.aurum.domain.user.enums.Currency;
 import com.backend.aurum.domain.user.model.User;
 import com.backend.aurum.domain.user.repository.UserRepository;
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -44,9 +50,11 @@ import org.instancio.Instancio;
 import org.instancio.Select;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.annotation.Transactional;
 
 @ExtendWith(MockitoExtension.class)
 class AssetFacadeTest {
@@ -61,6 +69,7 @@ class AssetFacadeTest {
 	private static final BigDecimal AMOUNT = new BigDecimal("100");
 	private static final String STORED_NAME = "Persisted asset";
 	private static final String UPDATED_NAME = "Renamed asset";
+	private static final String INVALID_ITEM_MESSAGE = "The item is invalid";
 	private static final PaymentFrequency STORED_PAYMENT_FREQUENCY = PaymentFrequency.MONTHLY;
 	private static final BigDecimal STORED_PAYMENT_AMOUNT = new BigDecimal("200.00");
 
@@ -444,6 +453,133 @@ class AssetFacadeTest {
 
 		// THEN
 		verify(assetService).delete(mockId, mockUserId);
+	}
+
+	@Test
+	void bulkCreateAssets_rejectsTheWholeBatchBeforeTheFirstWrite_whenALaterItemIsInvalid() {
+		// GIVEN
+		UUID mockUserId = UUID.randomUUID();
+		CreateAssetDTO mockDto1 = Instancio.create(CreateAssetDTO.class);
+		CreateAssetDTO mockDto2 = Instancio.create(CreateAssetDTO.class);
+		doNothing().when(validationService).validate(mockDto1);
+		doThrow(new ValidationException(INVALID_ITEM_MESSAGE))
+			.when(validationService)
+			.validate(mockDto2);
+
+		// WHEN / THEN
+		assertThatThrownBy(() -> testSubject.bulkCreateAssets(List.of(mockDto1, mockDto2), mockUserId))
+			.isInstanceOf(ValidationException.class)
+			.hasMessage(INVALID_ITEM_MESSAGE);
+		verifyNoInteractions(assetService, mapper);
+	}
+
+	@Test
+	void bulkCreateAssets_validatesEveryItemBeforeTheFirstWrite() {
+		// GIVEN
+		UUID mockUserId = UUID.randomUUID();
+		CreateAssetDTO mockDto1 = Instancio.create(CreateAssetDTO.class);
+		CreateAssetDTO mockDto2 = Instancio.create(CreateAssetDTO.class);
+		Asset mockAsset1 = buildAsset(List.of());
+		Asset mockAsset2 = buildAsset(List.of());
+		Asset mockSaved1 = buildAsset(List.of());
+		Asset mockSaved2 = buildAsset(List.of());
+		AssetDTO stubbedDto1 = Instancio.create(AssetDTO.class);
+		AssetDTO stubbedDto2 = Instancio.create(AssetDTO.class);
+		RateBook book = emptyBook(USER_CURRENCY, List.of());
+		stubUserCurrency(mockUserId, USER_CURRENCY);
+		when(mapper.toEntity(mockDto1, mockUserId)).thenReturn(mockAsset1);
+		when(mapper.toEntity(mockDto2, mockUserId)).thenReturn(mockAsset2);
+		when(
+			assetService.save(mockAsset1, mockDto1.getInitialValue(), mockDto1.getReferenceDate())
+		).thenReturn(mockSaved1);
+		when(
+			assetService.save(mockAsset2, mockDto2.getInitialValue(), mockDto2.getReferenceDate())
+		).thenReturn(mockSaved2);
+		when(mapper.toDto(mockSaved1, book)).thenReturn(stubbedDto1);
+		when(mapper.toDto(mockSaved2, book)).thenReturn(stubbedDto2);
+
+		// WHEN
+		List<AssetDTO> expectedDtos = testSubject.bulkCreateAssets(
+			List.of(mockDto1, mockDto2),
+			mockUserId
+		);
+
+		// THEN
+		assertThat(expectedDtos).containsExactly(stubbedDto1, stubbedDto2);
+		InOrder inOrder = inOrder(validationService, assetService);
+		inOrder.verify(validationService).validate(mockDto1);
+		inOrder.verify(validationService).validate(mockDto2);
+		inOrder
+			.verify(assetService)
+			.save(mockAsset1, mockDto1.getInitialValue(), mockDto1.getReferenceDate());
+		inOrder
+			.verify(assetService)
+			.save(mockAsset2, mockDto2.getInitialValue(), mockDto2.getReferenceDate());
+	}
+
+	@Test
+	void bulkUpdateAssets_rejectsTheWholeBatchBeforeTheFirstWrite_whenALaterItemIsInvalid() {
+		// GIVEN
+		UUID mockUserId = UUID.randomUUID();
+		UpdateAssetDTO mockDto1 = Instancio.create(UpdateAssetDTO.class);
+		UpdateAssetDTO mockDto2 = Instancio.create(UpdateAssetDTO.class);
+		doNothing().when(validationService).validate(mockDto1);
+		doThrow(new ValidationException(INVALID_ITEM_MESSAGE))
+			.when(validationService)
+			.validate(mockDto2);
+
+		// WHEN / THEN
+		assertThatThrownBy(() -> testSubject.bulkUpdateAssets(List.of(mockDto1, mockDto2), mockUserId))
+			.isInstanceOf(ValidationException.class)
+			.hasMessage(INVALID_ITEM_MESSAGE);
+		verifyNoInteractions(assetService, mapper);
+	}
+
+	@Test
+	void bulkUpdateAssets_validatesEveryItemBeforeTheFirstWrite() {
+		// GIVEN
+		UUID mockUserId = UUID.randomUUID();
+		UpdateAssetDTO mockDto1 = Instancio.create(UpdateAssetDTO.class);
+		UpdateAssetDTO mockDto2 = Instancio.create(UpdateAssetDTO.class);
+		AssetUpdate mockUpdate1 = buildUpdate();
+		AssetUpdate mockUpdate2 = buildUpdate();
+		Asset mockUpdated1 = buildAsset(List.of());
+		Asset mockUpdated2 = buildAsset(List.of());
+		AssetDTO stubbedDto1 = Instancio.create(AssetDTO.class);
+		AssetDTO stubbedDto2 = Instancio.create(AssetDTO.class);
+		RateBook book = emptyBook(USER_CURRENCY, List.of());
+		stubUserCurrency(mockUserId, USER_CURRENCY);
+		when(mapper.toUpdate(mockDto1, mockUserId)).thenReturn(mockUpdate1);
+		when(mapper.toUpdate(mockDto2, mockUserId)).thenReturn(mockUpdate2);
+		when(assetService.update(mockDto1.getId(), mockUpdate1, mockUserId)).thenReturn(mockUpdated1);
+		when(assetService.update(mockDto2.getId(), mockUpdate2, mockUserId)).thenReturn(mockUpdated2);
+		when(mapper.toDto(mockUpdated1, book)).thenReturn(stubbedDto1);
+		when(mapper.toDto(mockUpdated2, book)).thenReturn(stubbedDto2);
+
+		// WHEN
+		List<AssetDTO> expectedDtos = testSubject.bulkUpdateAssets(
+			List.of(mockDto1, mockDto2),
+			mockUserId
+		);
+
+		// THEN
+		assertThat(expectedDtos).containsExactly(stubbedDto1, stubbedDto2);
+		InOrder inOrder = inOrder(validationService, assetService);
+		inOrder.verify(validationService).validate(mockDto1);
+		inOrder.verify(validationService).validate(mockDto2);
+		inOrder.verify(assetService).update(mockDto1.getId(), mockUpdate1, mockUserId);
+		inOrder.verify(assetService).update(mockDto2.getId(), mockUpdate2, mockUserId);
+	}
+
+	@Test
+	void bulkCreateAssetsAndBulkUpdateAssets_runInOneTransaction() throws NoSuchMethodException {
+		// WHEN
+		Method expectedCreate = AssetFacade.class.getMethod("bulkCreateAssets", List.class, UUID.class);
+		Method expectedUpdate = AssetFacade.class.getMethod("bulkUpdateAssets", List.class, UUID.class);
+
+		// THEN
+		assertThat(expectedCreate.isAnnotationPresent(Transactional.class)).isTrue();
+		assertThat(expectedUpdate.isAnnotationPresent(Transactional.class)).isTrue();
 	}
 
 	private AssetUpdate buildUpdate() {

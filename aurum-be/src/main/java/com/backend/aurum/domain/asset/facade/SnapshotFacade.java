@@ -22,6 +22,7 @@ import java.util.Objects;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
@@ -55,7 +56,28 @@ public class SnapshotFacade {
 
 	public SnapshotDTO createSnapshot(CreateSnapshotDTO dto, UUID userId) {
 		validationService.validate(dto, userId);
+		return persistSnapshot(dto, userId);
+	}
 
+	/**
+	 * One transaction for the whole batch: every item is validated before the first write, so a
+	 * later rejection leaves nothing committed and the caller sees the one curated failure.
+	 */
+	@Transactional
+	public List<SnapshotDTO> bulkSaveSnapshots(List<CreateSnapshotDTO> dtos, UUID userId) {
+		dtos.forEach(dto -> validationService.validate(dto, userId));
+		return dtos
+			.stream()
+			.map(dto -> persistSnapshot(dto, userId))
+			.toList();
+	}
+
+	@Transactional
+	public void deleteBulk(UUID assetId, List<UUID> ids, UUID userId) {
+		snapshotService.deleteBulk(ids, assetId, userId);
+	}
+
+	private SnapshotDTO persistSnapshot(CreateSnapshotDTO dto, UUID userId) {
 		Asset asset = assetService.findById(dto.getAssetId(), userId);
 		User user = requireUser(userId);
 
@@ -76,10 +98,6 @@ public class SnapshotFacade {
 		RateBook book = bookFor(user.getCurrency(), List.of(saved));
 
 		return mapper.toDto(saved, book);
-	}
-
-	public void deleteBulk(UUID assetId, List<UUID> ids, UUID userId) {
-		snapshotService.deleteBulk(ids, assetId, userId);
 	}
 
 	private BigDecimal resolveExchangeRate(

@@ -2,8 +2,12 @@ package com.backend.aurum.domain.asset.facade;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.backend.aurum.domain.asset.dto.CreateSnapshotDTO;
@@ -18,10 +22,12 @@ import com.backend.aurum.domain.asset.validation.SnapshotValidationService;
 import com.backend.aurum.domain.shared.currency.CurrencyConversionService;
 import com.backend.aurum.domain.shared.currency.RateBook;
 import com.backend.aurum.domain.shared.exception.NotFoundException;
+import com.backend.aurum.domain.shared.exception.ValidationException;
 import com.backend.aurum.domain.shared.port.ExchangeRateProvider;
 import com.backend.aurum.domain.user.enums.Currency;
 import com.backend.aurum.domain.user.model.User;
 import com.backend.aurum.domain.user.repository.UserRepository;
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -33,9 +39,11 @@ import org.instancio.Instancio;
 import org.instancio.Select;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.annotation.Transactional;
 
 @ExtendWith(MockitoExtension.class)
 class SnapshotFacadeTest {
@@ -49,6 +57,7 @@ class SnapshotFacadeTest {
 	private static final BigDecimal RATE_TO_USER_CURRENCY = new BigDecimal("1.5");
 	private static final BigDecimal EXPLICIT_RATE = new BigDecimal("1.25");
 	private static final BigDecimal AMOUNT = new BigDecimal("100");
+	private static final String INVALID_ITEM_MESSAGE = "The item is invalid";
 
 	@Mock
 	private SnapshotService snapshotService;
@@ -352,6 +361,96 @@ class SnapshotFacadeTest {
 		assertThat(expectedDto.getAmountBaseCurrency()).isEqualByComparingTo(
 			AMOUNT.multiply(RATE_TO_USER_CURRENCY)
 		);
+	}
+
+	@Test
+	void bulkSaveSnapshots_rejectsTheWholeBatchBeforeTheFirstWrite_whenALaterItemIsInvalid() {
+		// GIVEN
+		UUID mockUserId = UUID.randomUUID();
+		CreateSnapshotDTO mockDto1 = Instancio.create(CreateSnapshotDTO.class);
+		CreateSnapshotDTO mockDto2 = Instancio.create(CreateSnapshotDTO.class);
+		doNothing().when(validationService).validate(mockDto1, mockUserId);
+		doThrow(new ValidationException(INVALID_ITEM_MESSAGE))
+			.when(validationService)
+			.validate(mockDto2, mockUserId);
+
+		// WHEN / THEN
+		assertThatThrownBy(() -> testSubject.bulkSaveSnapshots(List.of(mockDto1, mockDto2), mockUserId))
+			.isInstanceOf(ValidationException.class)
+			.hasMessage(INVALID_ITEM_MESSAGE);
+		verifyNoInteractions(snapshotService, assetService, mapper);
+	}
+
+	@Test
+	void bulkSaveSnapshots_validatesEveryItemBeforeTheFirstWrite() {
+		// GIVEN
+		UUID mockUserId = UUID.randomUUID();
+		CreateSnapshotDTO mockDto1 = Instancio.of(CreateSnapshotDTO.class)
+			.set(Select.field(CreateSnapshotDTO::getExchangeRateToBase), EXPLICIT_RATE)
+			.set(Select.field(CreateSnapshotDTO::getAmountOriginalCurrency), AMOUNT)
+			.set(Select.field(CreateSnapshotDTO::getReferenceDate), REFERENCE_DATE)
+			.create();
+		CreateSnapshotDTO mockDto2 = Instancio.of(CreateSnapshotDTO.class)
+			.set(Select.field(CreateSnapshotDTO::getExchangeRateToBase), EXPLICIT_RATE)
+			.set(Select.field(CreateSnapshotDTO::getAmountOriginalCurrency), AMOUNT)
+			.set(Select.field(CreateSnapshotDTO::getReferenceDate), PREVIOUS_REFERENCE_DATE)
+			.create();
+		Asset mockAsset1 = buildAsset(ASSET_CURRENCY);
+		Asset mockAsset2 = buildAsset(ASSET_CURRENCY);
+		User mockUser = buildUser(mockUserId, USER_CURRENCY);
+		Snapshot mockSaved1 = buildSnapshot(REFERENCE_DATE, ASSET_CURRENCY);
+		Snapshot mockSaved2 = buildSnapshot(PREVIOUS_REFERENCE_DATE, ASSET_CURRENCY);
+		SnapshotDTO stubbedDto1 = Instancio.create(SnapshotDTO.class);
+		SnapshotDTO stubbedDto2 = Instancio.create(SnapshotDTO.class);
+		RateBook book1 = stubBook(ASSET_CURRENCY, USER_CURRENCY, List.of(REFERENCE_DATE));
+		RateBook book2 = stubBook(ASSET_CURRENCY, USER_CURRENCY, List.of(PREVIOUS_REFERENCE_DATE));
+		when(assetService.findById(mockDto1.getAssetId(), mockUserId)).thenReturn(mockAsset1);
+		when(assetService.findById(mockDto2.getAssetId(), mockUserId)).thenReturn(mockAsset2);
+		when(userRepository.findById(mockUserId)).thenReturn(Optional.of(mockUser));
+		when(
+			snapshotService.saveOrUpdate(mockAsset1, AMOUNT, REFERENCE_DATE, EXPLICIT_RATE)
+		).thenReturn(mockSaved1);
+		when(
+			snapshotService.saveOrUpdate(mockAsset2, AMOUNT, PREVIOUS_REFERENCE_DATE, EXPLICIT_RATE)
+		).thenReturn(mockSaved2);
+		when(mapper.toDto(mockSaved1, book1)).thenReturn(stubbedDto1);
+		when(mapper.toDto(mockSaved2, book2)).thenReturn(stubbedDto2);
+
+		// WHEN
+		List<SnapshotDTO> expectedDtos = testSubject.bulkSaveSnapshots(
+			List.of(mockDto1, mockDto2),
+			mockUserId
+		);
+
+		// THEN
+		assertThat(expectedDtos).containsExactly(stubbedDto1, stubbedDto2);
+		InOrder inOrder = inOrder(validationService, snapshotService);
+		inOrder.verify(validationService).validate(mockDto1, mockUserId);
+		inOrder.verify(validationService).validate(mockDto2, mockUserId);
+		inOrder.verify(snapshotService).saveOrUpdate(mockAsset1, AMOUNT, REFERENCE_DATE, EXPLICIT_RATE);
+		inOrder
+			.verify(snapshotService)
+			.saveOrUpdate(mockAsset2, AMOUNT, PREVIOUS_REFERENCE_DATE, EXPLICIT_RATE);
+	}
+
+	@Test
+	void bulkSaveSnapshotsAndDeleteBulk_runInOneTransaction() throws NoSuchMethodException {
+		// WHEN
+		Method expectedSave = SnapshotFacade.class.getMethod(
+			"bulkSaveSnapshots",
+			List.class,
+			UUID.class
+		);
+		Method expectedDelete = SnapshotFacade.class.getMethod(
+			"deleteBulk",
+			UUID.class,
+			List.class,
+			UUID.class
+		);
+
+		// THEN
+		assertThat(expectedSave.isAnnotationPresent(Transactional.class)).isTrue();
+		assertThat(expectedDelete.isAnnotationPresent(Transactional.class)).isTrue();
 	}
 
 	@Test

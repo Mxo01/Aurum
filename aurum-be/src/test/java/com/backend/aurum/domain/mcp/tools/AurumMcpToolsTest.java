@@ -3,8 +3,6 @@ package com.backend.aurum.domain.mcp.tools;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.entry;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.notNull;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -66,6 +64,7 @@ class AurumMcpToolsTest {
 
 	private static final int LIST_CAP = 2;
 	private static final int A_SINGLE_ITEM = 1;
+	private static final int TWO_ITEMS = 2;
 	private static final int OVER_THE_LIST_CAP = LIST_CAP + 1;
 	private static final int BATCH_LIMIT = 1;
 	private static final int OVER_THE_BATCH_LIMIT = BATCH_LIMIT + 1;
@@ -422,20 +421,20 @@ class AurumMcpToolsTest {
 	}
 
 	@Test
-	void bulkAddAssets_processesEveryDtoWithCurrentUser() {
+	void bulkAddAssets_delegatesTheWholeBatchToFacadeWithCurrentUser() {
 		// GIVEN
-		CreateAssetDTO mockDto1 = Instancio.create(CreateAssetDTO.class);
-		CreateAssetDTO mockDto2 = Instancio.create(CreateAssetDTO.class);
-		AssetDTO stubbedAsset1 = stubbedAsset(SAVINGS_ACCOUNT + HOSTILE_SUFFIX);
-		AssetDTO stubbedAsset2 = stubbedAsset(BROKERAGE);
-		when(assetFacade.createAsset(mockDto1, mockUserId)).thenReturn(stubbedAsset1);
-		when(assetFacade.createAsset(mockDto2, mockUserId)).thenReturn(stubbedAsset2);
+		List<CreateAssetDTO> mockDtos = Instancio.ofList(CreateAssetDTO.class).size(TWO_ITEMS).create();
+		List<AssetDTO> stubbedAssets = List.of(
+			stubbedAsset(SAVINGS_ACCOUNT + HOSTILE_SUFFIX),
+			stubbedAsset(BROKERAGE)
+		);
+		when(assetFacade.bulkCreateAssets(mockDtos, mockUserId)).thenReturn(stubbedAssets);
 
 		// WHEN
-		List<AssetDTO> expectedAssets = testSubject.bulkAddAssets(List.of(mockDto1, mockDto2));
+		List<AssetDTO> expectedAssets = testSubject.bulkAddAssets(mockDtos);
 
 		// THEN
-		assertThat(expectedAssets).containsExactly(stubbedAsset1, stubbedAsset2);
+		assertThat(expectedAssets).containsExactlyElementsOf(stubbedAssets);
 		assertThat(expectedAssets)
 			.extracting(AssetDTO::getName)
 			.containsExactly(SAVINGS_ACCOUNT + CLEANED_SUFFIX, BROKERAGE);
@@ -456,20 +455,17 @@ class AurumMcpToolsTest {
 	}
 
 	@Test
-	void bulkUpdateAssets_processesEveryDtoWithCurrentUser() {
+	void bulkUpdateAssets_delegatesTheWholeBatchToFacadeWithCurrentUser() {
 		// GIVEN
-		UpdateAssetDTO mockDto1 = Instancio.create(UpdateAssetDTO.class);
-		UpdateAssetDTO mockDto2 = Instancio.create(UpdateAssetDTO.class);
-		AssetDTO stubbedAsset1 = stubbedAsset(SAVINGS_ACCOUNT);
-		AssetDTO stubbedAsset2 = stubbedAsset(BROKERAGE);
-		when(assetFacade.updateAsset(mockDto1.getId(), mockDto1, mockUserId)).thenReturn(stubbedAsset1);
-		when(assetFacade.updateAsset(mockDto2.getId(), mockDto2, mockUserId)).thenReturn(stubbedAsset2);
+		List<UpdateAssetDTO> mockDtos = Instancio.ofList(UpdateAssetDTO.class).size(TWO_ITEMS).create();
+		List<AssetDTO> stubbedAssets = List.of(stubbedAsset(SAVINGS_ACCOUNT), stubbedAsset(BROKERAGE));
+		when(assetFacade.bulkUpdateAssets(mockDtos, mockUserId)).thenReturn(stubbedAssets);
 
 		// WHEN
-		List<AssetDTO> expectedAssets = testSubject.bulkUpdateAssets(List.of(mockDto1, mockDto2));
+		List<AssetDTO> expectedAssets = testSubject.bulkUpdateAssets(mockDtos);
 
 		// THEN
-		assertThat(expectedAssets).containsExactly(stubbedAsset1, stubbedAsset2);
+		assertThat(expectedAssets).containsExactlyElementsOf(stubbedAssets);
 	}
 
 	@Test
@@ -487,20 +483,25 @@ class AurumMcpToolsTest {
 	}
 
 	@Test
-	void bulkAddSnapshots_processesEveryDtoWithCurrentUser() {
+	void bulkAddSnapshots_delegatesTheWholeBatchToFacadeWithCurrentUser() {
 		// GIVEN
-		CreateSnapshotDTO mockDto1 = Instancio.create(CreateSnapshotDTO.class);
-		CreateSnapshotDTO mockDto2 = Instancio.create(CreateSnapshotDTO.class);
-		SnapshotDTO stubbedSnapshot1 = stubbedSnapshot(SAVINGS_ACCOUNT);
-		SnapshotDTO stubbedSnapshot2 = stubbedSnapshot(BROKERAGE);
-		when(snapshotFacade.createSnapshot(mockDto1, mockUserId)).thenReturn(stubbedSnapshot1);
-		when(snapshotFacade.createSnapshot(mockDto2, mockUserId)).thenReturn(stubbedSnapshot2);
+		List<CreateSnapshotDTO> mockDtos = Instancio.ofList(CreateSnapshotDTO.class)
+			.size(TWO_ITEMS)
+			.create();
+		List<SnapshotDTO> stubbedSnapshots = List.of(
+			stubbedSnapshot(SAVINGS_ACCOUNT + HOSTILE_SUFFIX),
+			stubbedSnapshot(BROKERAGE)
+		);
+		when(snapshotFacade.bulkSaveSnapshots(mockDtos, mockUserId)).thenReturn(stubbedSnapshots);
 
 		// WHEN
-		List<SnapshotDTO> expectedSnapshots = testSubject.bulkAddSnapshots(List.of(mockDto1, mockDto2));
+		List<SnapshotDTO> expectedSnapshots = testSubject.bulkAddSnapshots(mockDtos);
 
 		// THEN
-		assertThat(expectedSnapshots).containsExactly(stubbedSnapshot1, stubbedSnapshot2);
+		assertThat(expectedSnapshots).containsExactlyElementsOf(stubbedSnapshots);
+		assertThat(expectedSnapshots)
+			.extracting(SnapshotDTO::getAssetName)
+			.containsExactly(SAVINGS_ACCOUNT + CLEANED_SUFFIX, BROKERAGE);
 	}
 
 	@Test
@@ -518,22 +519,22 @@ class AurumMcpToolsTest {
 	}
 
 	@Test
-	void bulkUpdateSnapshots_processesEveryDtoWithCurrentUser() {
+	void bulkUpdateSnapshots_delegatesTheWholeBatchToFacadeWithCurrentUser() {
 		// GIVEN
-		CreateSnapshotDTO mockDto1 = Instancio.create(CreateSnapshotDTO.class);
-		CreateSnapshotDTO mockDto2 = Instancio.create(CreateSnapshotDTO.class);
-		SnapshotDTO stubbedSnapshot1 = stubbedSnapshot(SAVINGS_ACCOUNT);
-		SnapshotDTO stubbedSnapshot2 = stubbedSnapshot(BROKERAGE);
-		when(snapshotFacade.createSnapshot(mockDto1, mockUserId)).thenReturn(stubbedSnapshot1);
-		when(snapshotFacade.createSnapshot(mockDto2, mockUserId)).thenReturn(stubbedSnapshot2);
+		List<CreateSnapshotDTO> mockDtos = Instancio.ofList(CreateSnapshotDTO.class)
+			.size(TWO_ITEMS)
+			.create();
+		List<SnapshotDTO> stubbedSnapshots = List.of(
+			stubbedSnapshot(SAVINGS_ACCOUNT),
+			stubbedSnapshot(BROKERAGE)
+		);
+		when(snapshotFacade.bulkSaveSnapshots(mockDtos, mockUserId)).thenReturn(stubbedSnapshots);
 
 		// WHEN
-		List<SnapshotDTO> expectedSnapshots = testSubject.bulkUpdateSnapshots(
-			List.of(mockDto1, mockDto2)
-		);
+		List<SnapshotDTO> expectedSnapshots = testSubject.bulkUpdateSnapshots(mockDtos);
 
 		// THEN
-		assertThat(expectedSnapshots).containsExactly(stubbedSnapshot1, stubbedSnapshot2);
+		assertThat(expectedSnapshots).containsExactlyElementsOf(stubbedSnapshots);
 	}
 
 	@Test
@@ -615,22 +616,25 @@ class AurumMcpToolsTest {
 	}
 
 	@Test
-	void bulkAddCategories_processesEveryDtoWithCurrentUser() {
+	void bulkAddCategories_delegatesTheWholeBatchToFacadeWithCurrentUser() {
 		// GIVEN
-		CreateAssetCategoryDTO mockDto1 = Instancio.create(CreateAssetCategoryDTO.class);
-		CreateAssetCategoryDTO mockDto2 = Instancio.create(CreateAssetCategoryDTO.class);
-		AssetCategoryDTO stubbedCategory1 = stubbedCategory(CASH, WALLET_ICON);
-		AssetCategoryDTO stubbedCategory2 = stubbedCategory(BROKERAGE, WALLET_ICON);
-		when(categoryFacade.createCategory(mockDto1, mockUserId)).thenReturn(stubbedCategory1);
-		when(categoryFacade.createCategory(mockDto2, mockUserId)).thenReturn(stubbedCategory2);
+		List<CreateAssetCategoryDTO> mockDtos = Instancio.ofList(CreateAssetCategoryDTO.class)
+			.size(TWO_ITEMS)
+			.create();
+		List<AssetCategoryDTO> stubbedCategories = List.of(
+			stubbedCategory(CASH + HOSTILE_SUFFIX, WALLET_ICON),
+			stubbedCategory(BROKERAGE, WALLET_ICON)
+		);
+		when(categoryFacade.bulkCreateCategories(mockDtos, mockUserId)).thenReturn(stubbedCategories);
 
 		// WHEN
-		List<AssetCategoryDTO> expectedCategories = testSubject.bulkAddCategories(
-			List.of(mockDto1, mockDto2)
-		);
+		List<AssetCategoryDTO> expectedCategories = testSubject.bulkAddCategories(mockDtos);
 
 		// THEN
-		assertThat(expectedCategories).containsExactly(stubbedCategory1, stubbedCategory2);
+		assertThat(expectedCategories).containsExactlyElementsOf(stubbedCategories);
+		assertThat(expectedCategories)
+			.extracting(AssetCategoryDTO::getName)
+			.containsExactly(CASH + CLEANED_SUFFIX, BROKERAGE);
 	}
 
 	@Test
@@ -650,26 +654,22 @@ class AurumMcpToolsTest {
 	}
 
 	@Test
-	void bulkUpdateCategories_processesEveryDtoWithCurrentUser() {
+	void bulkUpdateCategories_delegatesTheWholeBatchToFacadeWithCurrentUser() {
 		// GIVEN
-		UpdateAssetCategoryDTO mockDto1 = Instancio.create(UpdateAssetCategoryDTO.class);
-		UpdateAssetCategoryDTO mockDto2 = Instancio.create(UpdateAssetCategoryDTO.class);
-		AssetCategoryDTO stubbedCategory1 = stubbedCategory(CASH, WALLET_ICON);
-		AssetCategoryDTO stubbedCategory2 = stubbedCategory(BROKERAGE, WALLET_ICON);
-		when(categoryFacade.updateCategory(mockDto1.getId(), mockDto1, mockUserId)).thenReturn(
-			stubbedCategory1
+		List<UpdateAssetCategoryDTO> mockDtos = Instancio.ofList(UpdateAssetCategoryDTO.class)
+			.size(TWO_ITEMS)
+			.create();
+		List<AssetCategoryDTO> stubbedCategories = List.of(
+			stubbedCategory(CASH, WALLET_ICON),
+			stubbedCategory(BROKERAGE, WALLET_ICON)
 		);
-		when(categoryFacade.updateCategory(mockDto2.getId(), mockDto2, mockUserId)).thenReturn(
-			stubbedCategory2
-		);
+		when(categoryFacade.bulkUpdateCategories(mockDtos, mockUserId)).thenReturn(stubbedCategories);
 
 		// WHEN
-		List<AssetCategoryDTO> expectedCategories = testSubject.bulkUpdateCategories(
-			List.of(mockDto1, mockDto2)
-		);
+		List<AssetCategoryDTO> expectedCategories = testSubject.bulkUpdateCategories(mockDtos);
 
 		// THEN
-		assertThat(expectedCategories).containsExactly(stubbedCategory1, stubbedCategory2);
+		assertThat(expectedCategories).containsExactlyElementsOf(stubbedCategories);
 	}
 
 	@Test
@@ -689,18 +689,17 @@ class AurumMcpToolsTest {
 	}
 
 	@Test
-	void bulkUpdateCashFlowEntries_processesEveryEntryWithCurrentUser() {
+	void bulkUpdateCashFlowEntries_delegatesTheWholeBatchToFacadeWithCurrentUser() {
 		// GIVEN
 		CashFlowEntryDTO mockEntry1 = stubbedCashFlowEntry(FIRST_MONTH);
 		CashFlowEntryDTO mockEntry2 = stubbedCashFlowEntry(SECOND_MONTH);
-		CashFlowEntryDTO stubbedEntry1 = Instancio.create(CashFlowEntryDTO.class);
-		CashFlowEntryDTO stubbedEntry2 = Instancio.create(CashFlowEntryDTO.class);
+		List<CashFlowEntryDTO> stubbedEntries = List.of(
+			Instancio.create(CashFlowEntryDTO.class),
+			Instancio.create(CashFlowEntryDTO.class)
+		);
 		when(
-			cashFlowFacade.updateEntry(eq(mockUserId), eq(YEAR), eq(FIRST_MONTH), notNull())
-		).thenReturn(stubbedEntry1);
-		when(
-			cashFlowFacade.updateEntry(eq(mockUserId), eq(YEAR), eq(SECOND_MONTH), notNull())
-		).thenReturn(stubbedEntry2);
+			cashFlowFacade.bulkUpdateEntries(mockUserId, YEAR, List.of(mockEntry1, mockEntry2))
+		).thenReturn(stubbedEntries);
 
 		// WHEN
 		List<CashFlowEntryDTO> expectedEntries = testSubject.bulkUpdateCashFlowEntries(
@@ -709,7 +708,7 @@ class AurumMcpToolsTest {
 		);
 
 		// THEN
-		assertThat(expectedEntries).containsExactly(stubbedEntry1, stubbedEntry2);
+		assertThat(expectedEntries).containsExactlyElementsOf(stubbedEntries);
 	}
 
 	@ParameterizedTest(name = "{0}")

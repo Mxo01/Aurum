@@ -2,9 +2,12 @@ package com.backend.aurum.domain.cashflow.facade;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.verify;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.backend.aurum.domain.cashflow.dto.CashFlowEntryDTO;
@@ -15,6 +18,7 @@ import com.backend.aurum.domain.cashflow.model.CashFlow;
 import com.backend.aurum.domain.cashflow.service.CashFlowService;
 import com.backend.aurum.domain.cashflow.validation.CashFlowValidationService;
 import com.backend.aurum.domain.shared.exception.ValidationException;
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
@@ -26,10 +30,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.annotation.Transactional;
 
 @ExtendWith(MockitoExtension.class)
 class CashFlowFacadeTest {
@@ -267,14 +273,37 @@ class CashFlowFacadeTest {
 	}
 
 	@Test
-	void updateEntry_checksEveryRowOfABulkSequence_soTheFacadeIsTheOnlyWriteEntry() {
+	void bulkUpdateEntries_rejectsTheWholeBatchBeforeTheFirstWrite_whenALaterRowIsInvalid() {
 		// GIVEN
 		UUID mockUserId = UUID.randomUUID();
-		UpdateCashFlowEntryDTO mockFirstRow = buildDto(VALID_EARNED, VALID_SPENT);
-		UpdateCashFlowEntryDTO mockRejectedRow = buildDto(NEGATIVE_AMOUNT, VALID_SPENT);
-		UpdateCashFlowEntryDTO mockThirdRow = buildDto(VALID_EARNED, VALID_SPENT);
-		CashFlow mockUpdated = Instancio.create(CashFlow.class);
-		CashFlowEntryDTO stubbedDto = Instancio.create(CashFlowEntryDTO.class);
+		List<CashFlowEntryDTO> mockEntries = List.of(
+			buildEntry(FIRST_BULK_ROW_MONTH, VALID_EARNED, VALID_SPENT),
+			buildEntry(REJECTED_BULK_ROW_MONTH, NEGATIVE_AMOUNT, VALID_SPENT),
+			buildEntry(LAST_BULK_ROW_MONTH, VALID_EARNED, VALID_SPENT)
+		);
+
+		// WHEN / THEN
+		assertThatThrownBy(() ->
+			testSubject.bulkUpdateEntries(mockUserId, VALID_YEAR, mockEntries)
+		).isInstanceOfSatisfying(ValidationException.class, expectedException -> {
+			assertThat(expectedException.getField()).isEqualTo(EARNED_FIELD);
+			assertThat(expectedException.getMessage()).isEqualTo(EARNED_NEGATIVE_MESSAGE);
+		});
+		verifyNoInteractions(cashFlowService, mapper);
+	}
+
+	@Test
+	void bulkUpdateEntries_validatesEveryRowBeforeTheFirstWrite() {
+		// GIVEN
+		UUID mockUserId = UUID.randomUUID();
+		List<CashFlowEntryDTO> mockEntries = List.of(
+			buildEntry(FIRST_BULK_ROW_MONTH, VALID_EARNED, VALID_SPENT),
+			buildEntry(LAST_BULK_ROW_MONTH, VALID_EARNED, VALID_SPENT)
+		);
+		CashFlow mockUpdated1 = Instancio.create(CashFlow.class);
+		CashFlow mockUpdated2 = Instancio.create(CashFlow.class);
+		CashFlowEntryDTO stubbedDto1 = Instancio.create(CashFlowEntryDTO.class);
+		CashFlowEntryDTO stubbedDto2 = Instancio.create(CashFlowEntryDTO.class);
 		when(
 			cashFlowService.upsertEntry(
 				mockUserId,
@@ -283,40 +312,56 @@ class CashFlowFacadeTest {
 				VALID_EARNED,
 				VALID_SPENT
 			)
-		).thenReturn(mockUpdated);
-		when(mapper.toEntryDTO(mockUpdated)).thenReturn(stubbedDto);
-
-		// WHEN / THEN
-		assertThatThrownBy(() ->
-			writeRowsAsTheMcpBulkToolDoes(
+		).thenReturn(mockUpdated1);
+		when(
+			cashFlowService.upsertEntry(
 				mockUserId,
-				List.of(
-					new BulkRow(FIRST_BULK_ROW_MONTH, mockFirstRow),
-					new BulkRow(REJECTED_BULK_ROW_MONTH, mockRejectedRow),
-					new BulkRow(LAST_BULK_ROW_MONTH, mockThirdRow)
-				)
+				VALID_YEAR,
+				LAST_BULK_ROW_MONTH,
+				VALID_EARNED,
+				VALID_SPENT
 			)
-		).isInstanceOfSatisfying(ValidationException.class, expectedException -> {
-			assertThat(expectedException.getField()).isEqualTo(EARNED_FIELD);
-			assertThat(expectedException.getMessage()).isEqualTo(EARNED_NEGATIVE_MESSAGE);
-		});
-		verify(cashFlowService).upsertEntry(
+		).thenReturn(mockUpdated2);
+		when(mapper.toEntryDTO(mockUpdated1)).thenReturn(stubbedDto1);
+		when(mapper.toEntryDTO(mockUpdated2)).thenReturn(stubbedDto2);
+
+		// WHEN
+		List<CashFlowEntryDTO> expectedDtos = testSubject.bulkUpdateEntries(
 			mockUserId,
 			VALID_YEAR,
-			FIRST_BULK_ROW_MONTH,
-			VALID_EARNED,
-			VALID_SPENT
+			mockEntries
 		);
-		verifyNoMoreInteractions(cashFlowService);
-		verify(mapper).toEntryDTO(mockUpdated);
-		verifyNoMoreInteractions(mapper);
+
+		// THEN
+		assertThat(expectedDtos).containsExactly(stubbedDto1, stubbedDto2);
+		InOrder inOrder = inOrder(validationService, cashFlowService);
+		inOrder
+			.verify(validationService, times(2))
+			.validate(eq(VALID_YEAR), anyInt(), any(UpdateCashFlowEntryDTO.class));
+		inOrder
+			.verify(cashFlowService)
+			.upsertEntry(mockUserId, VALID_YEAR, FIRST_BULK_ROW_MONTH, VALID_EARNED, VALID_SPENT);
+		inOrder
+			.verify(cashFlowService)
+			.upsertEntry(mockUserId, VALID_YEAR, LAST_BULK_ROW_MONTH, VALID_EARNED, VALID_SPENT);
 	}
 
-	private List<CashFlowEntryDTO> writeRowsAsTheMcpBulkToolDoes(UUID userId, List<BulkRow> rows) {
-		return rows
-			.stream()
-			.map(row -> testSubject.updateEntry(userId, VALID_YEAR, row.month(), row.dto()))
-			.toList();
+	@Test
+	void bulkUpdateEntries_runsInOneTransaction() throws NoSuchMethodException {
+		// WHEN
+		Method expectedBulk = CashFlowFacade.class.getMethod(
+			"bulkUpdateEntries",
+			UUID.class,
+			Integer.class,
+			List.class
+		);
+
+		// THEN
+		assertThat(expectedBulk.isAnnotationPresent(Transactional.class)).isTrue();
+	}
+
+	private static CashFlowEntryDTO buildEntry(Integer month, BigDecimal earned, BigDecimal spent) {
+		return CashFlowEntryDTO.builder().month(month).earned(earned).spent(spent).build();
 	}
 
 	private static UpdateCashFlowEntryDTO buildDto() {
@@ -346,6 +391,4 @@ class CashFlowFacadeTest {
 		String expectedField,
 		String expectedMessage
 	) {}
-
-	private record BulkRow(Integer month, UpdateCashFlowEntryDTO dto) {}
 }

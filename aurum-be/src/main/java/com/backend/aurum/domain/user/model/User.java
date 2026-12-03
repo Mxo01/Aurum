@@ -40,7 +40,8 @@ public class User {
 	@Column(nullable = false)
 	private Currency currency;
 
-	@Column(nullable = false)
+	@Enumerated(EnumType.STRING)
+	@Column(nullable = false, length = 5)
 	private Locale locale;
 
 	@Column(columnDefinition = "TEXT")
