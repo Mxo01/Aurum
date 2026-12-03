@@ -57,6 +57,7 @@ public class AssetMapper {
 	}
 
 	public AssetUpdate toUpdate(UpdateAssetDTO dto, UUID userId) {
+		Objects.requireNonNull(userId, "userId");
 		if (dto == null) return null;
 		Optional<AssetCategory> category =
 			dto.getCategoryId() == null
