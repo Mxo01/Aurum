@@ -101,12 +101,7 @@ public class AurumMcpTools {
 		@ToolParam(description = "List of assets to create") List<CreateAssetDTO> assets
 	) {
 		validateBatch(assets, "bulkAddAssets");
-		return cleanAssets(
-			assets
-				.stream()
-				.map(dto -> assetFacade.createAsset(dto, currentUser().getId()))
-				.toList()
-		);
+		return cleanAssets(assetFacade.bulkCreateAssets(assets, currentUser().getId()));
 	}
 
 	@Tool(
@@ -127,12 +122,7 @@ public class AurumMcpTools {
 	) {
 		validateBatch(assets, "bulkUpdateAssets");
 		assets.forEach(dto -> requireId(dto.getId(), ASSET_ID_REQUIRED));
-		return cleanAssets(
-			assets
-				.stream()
-				.map(dto -> assetFacade.updateAsset(dto.getId(), dto, currentUser().getId()))
-				.toList()
-		);
+		return cleanAssets(assetFacade.bulkUpdateAssets(assets, currentUser().getId()));
 	}
 
 	@Tool(
@@ -151,12 +141,7 @@ public class AurumMcpTools {
 	) {
 		validateBatch(snapshots, "bulkAddSnapshots");
 		snapshots.forEach(dto -> requireId(dto.getAssetId(), ASSET_ID_REQUIRED));
-		return cleanSnapshots(
-			snapshots
-				.stream()
-				.map(dto -> snapshotFacade.createSnapshot(dto, currentUser().getId()))
-				.toList()
-		);
+		return cleanSnapshots(snapshotFacade.bulkSaveSnapshots(snapshots, currentUser().getId()));
 	}
 
 	@Tool(
@@ -175,12 +160,7 @@ public class AurumMcpTools {
 	) {
 		validateBatch(snapshots, "bulkUpdateSnapshots");
 		snapshots.forEach(dto -> requireId(dto.getAssetId(), ASSET_ID_REQUIRED));
-		return cleanSnapshots(
-			snapshots
-				.stream()
-				.map(dto -> snapshotFacade.createSnapshot(dto, currentUser().getId()))
-				.toList()
-		);
+		return cleanSnapshots(snapshotFacade.bulkSaveSnapshots(snapshots, currentUser().getId()));
 	}
 
 	@Tool(
@@ -242,12 +222,7 @@ public class AurumMcpTools {
 		@ToolParam(description = "List of categories to create") List<CreateAssetCategoryDTO> categories
 	) {
 		validateBatch(categories, "bulkAddCategories");
-		return cleanCategories(
-			categories
-				.stream()
-				.map(dto -> categoryFacade.createCategory(dto, currentUser().getId()))
-				.toList()
-		);
+		return cleanCategories(categoryFacade.bulkCreateCategories(categories, currentUser().getId()));
 	}
 
 	@Tool(
@@ -268,12 +243,7 @@ public class AurumMcpTools {
 	) {
 		validateBatch(categories, "bulkUpdateCategories");
 		categories.forEach(dto -> requireId(dto.getId(), CATEGORY_ID_REQUIRED));
-		return cleanCategories(
-			categories
-				.stream()
-				.map(dto -> categoryFacade.updateCategory(dto.getId(), dto, currentUser().getId()))
-				.toList()
-		);
+		return cleanCategories(categoryFacade.bulkUpdateCategories(categories, currentUser().getId()));
 	}
 
 	@Tool(
@@ -308,15 +278,7 @@ public class AurumMcpTools {
 		) List<CashFlowEntryDTO> entries
 	) {
 		validateBatch(entries, "bulkUpdateCashFlowEntries");
-		return entries
-			.stream()
-			.map(entry -> {
-				UpdateCashFlowEntryDTO dto = new UpdateCashFlowEntryDTO();
-				dto.setEarned(entry.getEarned());
-				dto.setSpent(entry.getSpent());
-				return cashFlowFacade.updateEntry(currentUser().getId(), year, entry.getMonth(), dto);
-			})
-			.toList();
+		return cashFlowFacade.bulkUpdateEntries(currentUser().getId(), year, entries);
 	}
 
 	private <T> ToolList<T> listResult(List<T> items) {
