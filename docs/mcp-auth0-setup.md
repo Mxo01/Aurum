@@ -149,7 +149,10 @@ MCP_MAX_BATCH_SIZE=500
 - `MCP_RESOURCE_URL` is the canonical resource URI and must match the API
   identifier exactly.
 - `MCP_AUDIENCE` is optional and defaults to `MCP_RESOURCE_URL`. Set it only if
-  the API identifier is different from the resource URI.
+  the API identifier is different from the resource URI. The backend refuses to
+  start when an explicitly configured audience equals any entry of the web
+  audience list, because a browser token would then be accepted by the MCP
+  endpoint.
 - `MCP_READ_SCOPES` and `MCP_WRITE_SCOPES` must be set together: the backend
   refuses to start if only one of them is set, because a half-configured pair
   would leave one category unsupervised. Leaving **both** empty is allowed — local

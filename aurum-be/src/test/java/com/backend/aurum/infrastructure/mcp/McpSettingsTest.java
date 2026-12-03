@@ -20,6 +20,8 @@ class McpSettingsTest {
 	private static final String OTHER_WEB_AUDIENCE = "https://app.test.com";
 	private static final String AUDIENCE_COLLISION =
 		"mcp.audience must differ from the web audience, or a browser token would be accepted by the MCP endpoint";
+	private static final String AUDIENCE_NOT_A_URI = "mcp.audience is not a valid URI";
+	private static final String RESOURCE_URL_NOT_A_URI = "mcp.resource-url is not a valid URI";
 	private static final String ISSUER_NOT_ABSOLUTE =
 		"Authorization server issuer must be an absolute http(s) URI";
 	private static final String ISSUER_NOT_A_URI = "Authorization server issuer is not a valid URI";
@@ -69,20 +71,32 @@ class McpSettingsTest {
 		assertThat(testSubject.audience()).isEqualTo("https://api.test.com/mcp/");
 	}
 
-	@Test
-	void rejectsAnExplicitAudienceEqualToTheWebAudience() {
-		assertThatThrownBy(() -> new McpSettings(RESOURCE_URL, WEB_AUDIENCE, ISSUER, WEB_AUDIENCE))
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("audiencesThatCollideWithAWebAudience")
+	void rejectsAnExplicitAudienceThatCollidesWithAWebAudience(
+		String scenario,
+		String audience,
+		String webAudiences
+	) {
+		assertThatThrownBy(() -> new McpSettings(RESOURCE_URL, audience, ISSUER, webAudiences))
 			.isInstanceOf(IllegalArgumentException.class)
 			.hasMessage(AUDIENCE_COLLISION);
 	}
 
+	private static Stream<Arguments> audiencesThatCollideWithAWebAudience() {
+		return Stream.of(
+			Arguments.of("an exact match", WEB_AUDIENCE, WEB_AUDIENCE),
+			Arguments.of("a trailing slash on the audience", WEB_AUDIENCE + "/", WEB_AUDIENCE),
+			Arguments.of("a trailing slash on the web audience", WEB_AUDIENCE, WEB_AUDIENCE + "/"),
+			Arguments.of("one entry of a list", WEB_AUDIENCE, OTHER_WEB_AUDIENCE + ", " + WEB_AUDIENCE)
+		);
+	}
+
 	@Test
-	void rejectsAnExplicitAudienceEqualToAnyOfSeveralWebAudiences() {
-		assertThatThrownBy(() ->
-			new McpSettings(RESOURCE_URL, WEB_AUDIENCE, ISSUER, OTHER_WEB_AUDIENCE + ", " + WEB_AUDIENCE)
-		)
-			.isInstanceOf(IllegalArgumentException.class)
-			.hasMessage(AUDIENCE_COLLISION);
+	void keepsTheExplicitAudienceWhenAWebAudienceIsNotAUri() {
+		McpSettings testSubject = new McpSettings(RESOURCE_URL, MCP_AUDIENCE, ISSUER, "not-a-uri");
+
+		assertThat(testSubject.audience()).isEqualTo(MCP_AUDIENCE);
 	}
 
 	@Test
@@ -101,9 +115,21 @@ class McpSettingsTest {
 
 	@Test
 	void rejectsAnInvalidResource() {
-		assertThatThrownBy(() -> new McpSettings("not-a-uri", "", ISSUER, WEB_AUDIENCE)).isInstanceOf(
-			IllegalArgumentException.class
-		);
+		assertThatThrownBy(() ->
+			new McpSettings("https://api.test.com/not a uri", "", ISSUER, WEB_AUDIENCE)
+		)
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessage(RESOURCE_URL_NOT_A_URI);
+	}
+
+	@Test
+	void namesTheAudiencePropertyWhenTheExplicitAudienceIsNotAValidUri() {
+		assertThatThrownBy(() ->
+			new McpSettings(RESOURCE_URL, "https://mcp.test.com/not a uri", ISSUER, WEB_AUDIENCE)
+		)
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessage(AUDIENCE_NOT_A_URI)
+			.hasCauseInstanceOf(URISyntaxException.class);
 	}
 
 	@ParameterizedTest(name = "{0}")
