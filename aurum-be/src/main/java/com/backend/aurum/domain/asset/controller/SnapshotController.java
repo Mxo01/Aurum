@@ -3,6 +3,7 @@ package com.backend.aurum.domain.asset.controller;
 import com.backend.aurum.domain.asset.dto.CreateSnapshotDTO;
 import com.backend.aurum.domain.asset.dto.SnapshotDTO;
 import com.backend.aurum.domain.asset.facade.SnapshotFacade;
+import com.backend.aurum.domain.shared.exception.ValidationException;
 import com.backend.aurum.domain.user.model.UserPrincipal;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
@@ -19,6 +20,17 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 @Tag(name = "Snapshots", description = "Asset value snapshots over time")
 public class SnapshotController {
+
+	/**
+	 * The same per-call item cap the MCP batch tools enforce: one delete request cannot ask the
+	 * database and the transaction to hold more rows than a bulk write ever does.
+	 */
+	static final int MAX_BULK_DELETE_IDS = 500;
+
+	static final String IDS_FIELD = "ids";
+
+	static final String TOO_MANY_IDS_MESSAGE =
+		"You can delete at most " + MAX_BULK_DELETE_IDS + " snapshots at once";
 
 	private final SnapshotFacade snapshotFacade;
 
@@ -62,6 +74,9 @@ public class SnapshotController {
 		@RequestBody List<UUID> ids,
 		@AuthenticationPrincipal UserPrincipal principal
 	) {
+		if (ids.size() > MAX_BULK_DELETE_IDS) {
+			throw new ValidationException(IDS_FIELD, TOO_MANY_IDS_MESSAGE);
+		}
 		log.info(
 			"SnapshotController#deleteSnapshotsBulk - Request to bulk delete {} snapshot(s) for assetId={}, userId={}",
 			ids.size(),
