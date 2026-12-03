@@ -42,6 +42,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -66,6 +67,8 @@ class LiabilitySchedulerServiceTest {
 
 	private static final String STUBBED_FAILURE_MESSAGE = "ledger unavailable";
 
+	private static final String STUBBED_LOCK_MESSAGE = "row was updated by another transaction";
+
 	private static final String SKIPPED_LOG_PREFIX = "Skipped automatic liability ";
 
 	private static final String SUMMARY_LOG_PREFIX =
@@ -73,7 +76,7 @@ class LiabilitySchedulerServiceTest {
 
 	private static final String CLAMPED_LOG_MARKER = "configured per period over";
 
-	private static final String WARN_LEVEL = "WARN";
+	private static final String WARN_LEVEL = " WARN ";
 
 	private static final BigDecimal LOW_BALANCE = new BigDecimal("100");
 
@@ -631,6 +634,37 @@ class LiabilitySchedulerServiceTest {
 		assertThat(output).contains(
 			SUMMARY_LOG_PREFIX + "1 paid, 0 skipped, 0 not due, 0 failed out of 1 total"
 		);
+	}
+
+	@Test
+	void processAutomaticLiabilityPayments_propagatesALostOptimisticLockAndRecordsFailedRun() {
+		// GIVEN
+		Asset mockRacingAsset = givenValuatedLiability(
+			PaymentFrequency.MONTHLY,
+			MONTHLY_PAYMENT,
+			LocalDate.of(2026, 3, 20)
+		);
+		Asset mockRemainingAsset = givenValuatedLiability(
+			PaymentFrequency.MONTHLY,
+			MONTHLY_PAYMENT,
+			LocalDate.of(2026, 3, 20)
+		);
+		when(
+			assetRepository.findIdsByLiabilityTypeAndSettledAtIsNull(LiabilityType.AUTOMATIC)
+		).thenReturn(List.of(mockRacingAsset.getId(), mockRemainingAsset.getId()));
+		OptimisticLockingFailureException mockLockFailure = new OptimisticLockingFailureException(
+			STUBBED_LOCK_MESSAGE
+		);
+		when(assetRepository.findById(mockRacingAsset.getId())).thenThrow(mockLockFailure);
+
+		// WHEN
+		Throwable expectedFailure = catchThrowable(testSubject::processAutomaticLiabilityPayments);
+
+		// THEN
+		assertThat(expectedFailure).isSameAs(mockLockFailure);
+		verify(schedulerRunRecorder).fail(stubbedRunId);
+		verify(schedulerRunRecorder, never()).complete(any());
+		verify(assetRepository, never()).findById(mockRemainingAsset.getId());
 	}
 
 	@Test
