@@ -1,7 +1,7 @@
 import { Tag } from "lucide-react";
 import { createElement } from "react";
 import { cn } from "@/lib/utils";
-import { CATEGORY_ICON_OPTIONS } from "./icon-options";
+import { CATEGORY_ICON_OPTIONS } from "./category-icon-options";
 
 const ICONS = new Map(CATEGORY_ICON_OPTIONS.map(option => [option.value, option.icon]));
 

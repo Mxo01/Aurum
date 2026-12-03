@@ -1,6 +1,6 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { CategoryIcon } from "./icon-map";
+import { CategoryIcon } from "./category-icon";
 
 describe("CategoryIcon", () => {
 	it("should render a known icon", () => {

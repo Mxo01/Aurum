@@ -15,7 +15,9 @@ export function PageHeader({ title, description, actions, className }: PageHeade
 				<h1 className="text-xl font-semibold tracking-tight">{title}</h1>
 				{description ? <p className="text-muted-foreground text-sm">{description}</p> : null}
 			</div>
-			{actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+			{actions ? (
+				<div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">{actions}</div>
+			) : null}
 		</header>
 	);
 }
