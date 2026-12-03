@@ -39,6 +39,10 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class AurumMcpTools {
 
+	private static final String ASSET_ID_REQUIRED = "The asset id is required";
+	private static final String CATEGORY_ID_REQUIRED = "The category id is required";
+	private static final String TARGET_ID_REQUIRED = "The target id is required";
+
 	private final AssetFacade assetFacade;
 	private final SnapshotFacade snapshotFacade;
 	private final TargetFacade targetFacade;
@@ -105,7 +109,8 @@ public class AurumMcpTools {
 
 	@Tool(description = "Update an existing financial asset")
 	public AssetDTO updateAsset(UpdateAssetDTO dto) {
-		return cleanAsset(assetFacade.updateAsset(dto.getId(), dto, currentUser().getId()));
+		UUID id = requireId(dto.getId(), ASSET_ID_REQUIRED);
+		return cleanAsset(assetFacade.updateAsset(id, dto, currentUser().getId()));
 	}
 
 	@Tool(
@@ -117,6 +122,7 @@ public class AurumMcpTools {
 		> assets
 	) {
 		validateBatch(assets, "bulkUpdateAssets");
+		assets.forEach(dto -> requireId(dto.getId(), ASSET_ID_REQUIRED));
 		return cleanAssets(
 			assets
 				.stream()
@@ -127,6 +133,7 @@ public class AurumMcpTools {
 
 	@Tool(description = "Add a value snapshot to an existing asset")
 	public SnapshotDTO addSnapshot(CreateSnapshotDTO dto) {
+		requireId(dto.getAssetId(), ASSET_ID_REQUIRED);
 		return cleanSnapshot(snapshotFacade.createSnapshot(dto, currentUser().getId()));
 	}
 
@@ -137,6 +144,7 @@ public class AurumMcpTools {
 		@ToolParam(description = "List of snapshots to create") List<CreateSnapshotDTO> snapshots
 	) {
 		validateBatch(snapshots, "bulkAddSnapshots");
+		snapshots.forEach(dto -> requireId(dto.getAssetId(), ASSET_ID_REQUIRED));
 		return cleanSnapshots(
 			snapshots
 				.stream()
@@ -149,6 +157,7 @@ public class AurumMcpTools {
 		description = "Update an existing snapshot (upserts by asset + month: updates if one exists for that month, creates otherwise)"
 	)
 	public SnapshotDTO updateSnapshot(CreateSnapshotDTO dto) {
+		requireId(dto.getAssetId(), ASSET_ID_REQUIRED);
 		return cleanSnapshot(snapshotFacade.createSnapshot(dto, currentUser().getId()));
 	}
 
@@ -159,6 +168,7 @@ public class AurumMcpTools {
 		@ToolParam(description = "List of snapshots to update") List<CreateSnapshotDTO> snapshots
 	) {
 		validateBatch(snapshots, "bulkUpdateSnapshots");
+		snapshots.forEach(dto -> requireId(dto.getAssetId(), ASSET_ID_REQUIRED));
 		return cleanSnapshots(
 			snapshots
 				.stream()
@@ -184,7 +194,8 @@ public class AurumMcpTools {
 
 	@Tool(description = "Update an existing financial target/goal")
 	public TargetDTO updateTarget(UpdateTargetDTO dto) {
-		return cleanTarget(targetFacade.updateTarget(dto.getId(), dto, currentUser().getId()));
+		UUID id = requireId(dto.getId(), TARGET_ID_REQUIRED);
+		return cleanTarget(targetFacade.updateTarget(id, dto, currentUser().getId()));
 	}
 
 	@Tool(
@@ -196,6 +207,7 @@ public class AurumMcpTools {
 		> targets
 	) {
 		validateBatch(targets, "bulkUpdateTargets");
+		targets.forEach(dto -> requireId(dto.getId(), TARGET_ID_REQUIRED));
 		return cleanTargets(targetFacade.bulkUpdateTargets(targets, currentUser().getId()));
 	}
 
@@ -228,7 +240,8 @@ public class AurumMcpTools {
 
 	@Tool(description = "Update an existing user-defined asset category")
 	public AssetCategoryDTO updateCategory(UpdateAssetCategoryDTO dto) {
-		return cleanCategory(categoryFacade.updateCategory(dto.getId(), dto, currentUser().getId()));
+		UUID id = requireId(dto.getId(), CATEGORY_ID_REQUIRED);
+		return cleanCategory(categoryFacade.updateCategory(id, dto, currentUser().getId()));
 	}
 
 	@Tool(
@@ -240,6 +253,7 @@ public class AurumMcpTools {
 		) List<UpdateAssetCategoryDTO> categories
 	) {
 		validateBatch(categories, "bulkUpdateCategories");
+		categories.forEach(dto -> requireId(dto.getId(), CATEGORY_ID_REQUIRED));
 		return cleanCategories(
 			categories
 				.stream()
@@ -372,9 +386,21 @@ public class AurumMcpTools {
 		if (items == null) {
 			throw new ToolUserError(toolName + " requires a list of items");
 		}
+		for (Object item : items) {
+			if (item == null) {
+				throw new ToolUserError(toolName + " does not accept null items");
+			}
+		}
 		if (items.size() > maxBatchSize) {
 			throw new ToolUserError(toolName + " accepts at most " + maxBatchSize + " items per call");
 		}
+	}
+
+	private static UUID requireId(UUID id, String requiredMessage) {
+		if (id == null) {
+			throw new ToolUserError(requiredMessage);
+		}
+		return id;
 	}
 
 	private User currentUser() {

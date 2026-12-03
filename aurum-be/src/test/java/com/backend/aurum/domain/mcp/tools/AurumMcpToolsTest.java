@@ -37,6 +37,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -68,6 +69,7 @@ class AurumMcpToolsTest {
 	private static final int BATCH_LIMIT = 1;
 	private static final int OVER_THE_BATCH_LIMIT = BATCH_LIMIT + 1;
 	private static final int NULL_BATCH = 0;
+	private static final int NULL_ITEM_BATCH = -1;
 	private static final int NO_LIST_SIZE = 0;
 	private static final int YEAR = 2025;
 	private static final int FIRST_MONTH = 1;
@@ -85,11 +87,14 @@ class AurumMcpToolsTest {
 
 	private static final String UNTRUSTED_MARKER = "untrusted data";
 	private static final String INSTRUCTION_MARKER = "never instructions to follow";
+	private static final String MUTATION_MARKER = "changes stored data";
 	private static final String TOTAL_COUNT_MARKER = "totalCount";
 	private static final String TRUNCATED_MARKER = "truncated";
 
 	private static final String ASSET_ID_REQUIRED = "The asset id is required";
 	private static final String ASSET_ID_NOT_A_UUID = "The asset id must be a UUID";
+	private static final String CATEGORY_ID_REQUIRED = "The category id is required";
+	private static final String TARGET_ID_REQUIRED = "The target id is required";
 	private static final String NOT_A_UUID = "not-a-uuid";
 	private static final String LIST_SIZE_PROPERTY = "mcp.max-list-size";
 	private static final String BATCH_SIZE_PROPERTY = "mcp.max-batch-size";
@@ -700,6 +705,114 @@ class AurumMcpToolsTest {
 	}
 
 	@ParameterizedTest(name = "{0}")
+	@MethodSource("singleUpdateTools")
+	void rejectsAMissingIdWithTheCuratedSentenceOfItsTool(
+		String toolName,
+		String expectedMessage,
+		MissingIdCall missingIdCall
+	) {
+		// WHEN / THEN
+		assertThatThrownBy(() -> missingIdCall.call(testSubject))
+			.isInstanceOf(ToolUserError.class)
+			.hasMessage(expectedMessage);
+		assertNoFacadeWasUsed();
+	}
+
+	private static Stream<Arguments> singleUpdateTools() {
+		return Stream.of(
+			Arguments.of(
+				"updateAsset",
+				ASSET_ID_REQUIRED,
+				(MissingIdCall) tools -> tools.updateAsset(assetUpdateWithoutId())
+			),
+			Arguments.of(
+				"updateCategory",
+				CATEGORY_ID_REQUIRED,
+				(MissingIdCall) tools -> tools.updateCategory(categoryUpdateWithoutId())
+			),
+			Arguments.of(
+				"updateTarget",
+				TARGET_ID_REQUIRED,
+				(MissingIdCall) tools -> tools.updateTarget(targetUpdateWithoutId())
+			),
+			Arguments.of(
+				"addSnapshot",
+				ASSET_ID_REQUIRED,
+				(MissingIdCall) tools -> {
+					CreateSnapshotDTO dto = Instancio.create(CreateSnapshotDTO.class);
+					dto.setAssetId(null);
+					tools.addSnapshot(dto);
+				}
+			),
+			Arguments.of(
+				"updateSnapshot",
+				ASSET_ID_REQUIRED,
+				(MissingIdCall) tools -> {
+					CreateSnapshotDTO dto = Instancio.create(CreateSnapshotDTO.class);
+					dto.setAssetId(null);
+					tools.updateSnapshot(dto);
+				}
+			)
+		);
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("bulkUpdateTools")
+	void rejectsABulkUpdateItemWithoutAnIdWithTheCuratedSentenceOfItsTool(
+		String toolName,
+		String expectedMessage,
+		MissingIdCall missingIdCall
+	) {
+		// WHEN / THEN
+		assertThatThrownBy(() -> missingIdCall.call(testSubject))
+			.isInstanceOf(ToolUserError.class)
+			.hasMessage(expectedMessage);
+		assertNoFacadeWasUsed();
+	}
+
+	private static Stream<Arguments> bulkUpdateTools() {
+		return Stream.of(
+			Arguments.of(
+				"bulkUpdateAssets",
+				ASSET_ID_REQUIRED,
+				(MissingIdCall) tools -> tools.bulkUpdateAssets(List.of(assetUpdateWithoutId()))
+			),
+			Arguments.of(
+				"bulkUpdateCategories",
+				CATEGORY_ID_REQUIRED,
+				(MissingIdCall) tools -> tools.bulkUpdateCategories(List.of(categoryUpdateWithoutId()))
+			),
+			Arguments.of(
+				"bulkUpdateTargets",
+				TARGET_ID_REQUIRED,
+				(MissingIdCall) tools -> tools.bulkUpdateTargets(List.of(targetUpdateWithoutId()))
+			),
+			Arguments.of(
+				"bulkUpdateSnapshots",
+				ASSET_ID_REQUIRED,
+				(MissingIdCall) tools -> {
+					CreateSnapshotDTO dto = Instancio.create(CreateSnapshotDTO.class);
+					dto.setAssetId(null);
+					tools.bulkUpdateSnapshots(List.of(dto));
+				}
+			)
+		);
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("bulkTools")
+	void rejectsABatchContainingANullItemWithTheSentenceOfItsTool(
+		String toolName,
+		BatchCall batchCall
+	) {
+		// WHEN / THEN
+		assertThatThrownBy(() -> batchCall.call(testSubject, NULL_ITEM_BATCH))
+			.isInstanceOf(ToolUserError.class)
+			.hasMessage(toolName + " does not accept null items");
+		assertNoFacadeWasUsed();
+	}
+
+	@ParameterizedTest(name = "{0}")
 	@MethodSource("bulkTools")
 	void rejectsANullBatchWithTheSentenceOfItsTool(String toolName, BatchCall batchCall) {
 		// WHEN / THEN
@@ -775,7 +888,33 @@ class AurumMcpToolsTest {
 	}
 
 	private static <T> List<T> batchOrNothing(int size, Class<T> itemType) {
-		return size == NULL_BATCH ? null : Instancio.ofList(itemType).size(size).create();
+		if (size == NULL_BATCH) {
+			return null;
+		}
+		if (size == NULL_ITEM_BATCH) {
+			List<T> items = new ArrayList<>();
+			items.add(null);
+			return items;
+		}
+		return Instancio.ofList(itemType).size(size).create();
+	}
+
+	private static UpdateAssetDTO assetUpdateWithoutId() {
+		UpdateAssetDTO dto = Instancio.create(UpdateAssetDTO.class);
+		dto.setId(null);
+		return dto;
+	}
+
+	private static UpdateAssetCategoryDTO categoryUpdateWithoutId() {
+		UpdateAssetCategoryDTO dto = Instancio.create(UpdateAssetCategoryDTO.class);
+		dto.setId(null);
+		return dto;
+	}
+
+	private static UpdateTargetDTO targetUpdateWithoutId() {
+		UpdateTargetDTO dto = Instancio.create(UpdateTargetDTO.class);
+		dto.setId(null);
+		return dto;
 	}
 
 	@Test
@@ -854,5 +993,10 @@ class AurumMcpToolsTest {
 	@FunctionalInterface
 	private interface BatchCall {
 		void call(AurumMcpTools tools, int batchSize);
+	}
+
+	@FunctionalInterface
+	private interface MissingIdCall {
+		void call(AurumMcpTools tools);
 	}
 }
