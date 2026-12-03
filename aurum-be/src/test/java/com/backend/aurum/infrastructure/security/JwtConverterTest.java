@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.backend.aurum.domain.shared.exception.AccountDeletedException;
 import com.backend.aurum.domain.user.model.User;
 import com.backend.aurum.domain.user.model.UserPrincipal;
 import com.backend.aurum.domain.user.service.UserService;
@@ -86,6 +87,22 @@ class JwtConverterTest {
 		Authentication expectedAuth = testSubject.convert(mockJwt);
 		UserPrincipal expectedPrincipal = (UserPrincipal) expectedAuth.getPrincipal();
 		assertThat(expectedPrincipal.user()).isEqualTo(mockUser);
+	}
+
+	@Test
+	void convert_refusesADeletedAccountWithTheCuratedAuthError() {
+		// GIVEN
+		String mockJwtId = "auth0|deleted";
+		Jwt mockJwt = mock(Jwt.class);
+		when(mockJwt.getSubject()).thenReturn(mockJwtId);
+		when(userService.findOrCreate(mockJwtId)).thenThrow(
+			new AccountDeletedException("deleted account")
+		);
+
+		// WHEN / THEN
+		assertThatThrownBy(() -> testSubject.convert(mockJwt))
+			.isInstanceOf(BadCredentialsException.class)
+			.hasMessage(JwtConverter.ACCOUNT_DELETED_MESSAGE);
 	}
 
 	@Test

@@ -96,5 +96,8 @@ databaseChangeLog:
       file: db/changelog/changes/2026-11-15-add-asset-optimistic-lock.sql
       relativeToChangelogFile: false
   - include:
+      file: db/changelog/changes/2026-12-03-add-user-deletion-tombstone.sql
+      relativeToChangelogFile: false
+  - include:
       file: db/changelog/changes/2026-12-03-migrate-locale-to-string.sql
       relativeToChangelogFile: false

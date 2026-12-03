@@ -9,6 +9,7 @@ import com.backend.aurum.domain.asset.repository.AssetCategoryRepository;
 import com.backend.aurum.domain.asset.repository.AssetRepository;
 import com.backend.aurum.domain.auth.service.Auth0ManagementService;
 import com.backend.aurum.domain.cashflow.repository.CashFlowRepository;
+import com.backend.aurum.domain.shared.exception.AccountDeletedException;
 import com.backend.aurum.domain.shared.exception.NotFoundException;
 import com.backend.aurum.domain.shared.exception.ValidationException;
 import com.backend.aurum.domain.shared.logging.LogSafe;
@@ -19,7 +20,9 @@ import com.backend.aurum.domain.user.dto.UserExportDTO;
 import com.backend.aurum.domain.user.enums.Currency;
 import com.backend.aurum.domain.user.enums.Locale;
 import com.backend.aurum.domain.user.model.User;
+import com.backend.aurum.domain.user.model.UserDeletionTombstone;
 import com.backend.aurum.domain.user.model.UserPrincipal;
+import com.backend.aurum.domain.user.repository.UserDeletionTombstoneRepository;
 import com.backend.aurum.domain.user.repository.UserRepository;
 import com.drew.imaging.ImageMetadataReader;
 import com.drew.imaging.ImageProcessingException;
@@ -35,6 +38,7 @@ import java.util.Base64;
 import java.util.Iterator;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Supplier;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
@@ -46,7 +50,10 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 @Slf4j
@@ -55,34 +62,53 @@ import org.springframework.web.multipart.MultipartFile;
 public class UserService {
 
 	private final UserRepository userRepository;
+	private final UserDeletionTombstoneRepository userDeletionTombstoneRepository;
 	private final Auth0ManagementService auth0ManagementService;
 	private final AssetRepository assetRepository;
 	private final AssetCategoryRepository categoryRepository;
 	private final TargetRepository targetRepository;
 	private final CashFlowRepository cashFlowRepository;
+	private final PlatformTransactionManager transactionManager;
 
 	public User findOrCreate(String jwtId) {
 		log.debug("UserService#findOrCreate - Looking up user by jwtId={}", jwtId);
-		return userRepository
-			.findByJwtId(jwtId)
-			.orElseGet(() -> {
-				log.info("UserService#findOrCreate - No existing user found, creating a new user");
-				try {
-					User newUser = new User();
-					newUser.setJwtId(jwtId);
-					newUser.setCurrency(Currency.EUR);
-					newUser.setLocale(Locale.EN_US);
-					User created = userRepository.saveAndFlush(newUser);
-					log.info("UserService#findOrCreate - New user created: userId={}", created.getId());
-					return created;
-				} catch (DataIntegrityViolationException e) {
-					log.warn("UserService#findOrCreate - Concurrent insert detected, retrying the lookup");
-					log.debug("UserService#findOrCreate - Concurrent insert for jwtId={}", jwtId);
-					return userRepository
-						.findByJwtId(jwtId)
-						.orElseThrow(() -> new RuntimeException("Failed to find or create user", e));
-				}
+		assertNotDeleted(jwtId);
+		return userRepository.findByJwtId(jwtId).orElseGet(() -> createUser(jwtId));
+	}
+
+	private User createUser(String jwtId) {
+		log.info("UserService#findOrCreate - No existing user found, creating a new user");
+		try {
+			User created = inOwnTransaction(() -> {
+				User newUser = new User();
+				newUser.setJwtId(jwtId);
+				newUser.setCurrency(Currency.EUR);
+				newUser.setLocale(Locale.EN_US);
+				User saved = userRepository.saveAndFlush(newUser);
+				// The insert and the tombstone check commit together, so a deletion that lands
+				// between the pre-check and this commit still wins: throwing rolls the row back.
+				assertNotDeleted(jwtId);
+				return saved;
 			});
+			log.info("UserService#findOrCreate - New user created: userId={}", created.getId());
+			return created;
+		} catch (DataIntegrityViolationException e) {
+			log.warn("UserService#findOrCreate - Concurrent insert detected, retrying the lookup");
+			log.debug("UserService#findOrCreate - Concurrent insert for jwtId={}", jwtId);
+			return userRepository
+				.findByJwtId(jwtId)
+				.orElseGet(() -> {
+					assertNotDeleted(jwtId);
+					throw new RuntimeException("Failed to find or create user", e);
+				});
+		}
+	}
+
+	private void assertNotDeleted(String jwtId) {
+		if (userDeletionTombstoneRepository.existsById(jwtId)) {
+			log.info("UserService#findOrCreate - Refusing to recreate a deleted account");
+			throw new AccountDeletedException("This account was deleted and cannot be recreated");
+		}
 	}
 
 	@Transactional
@@ -93,15 +119,30 @@ public class UserService {
 			.orElseThrow(() -> new NotFoundException("User not found"));
 	}
 
-	@Transactional
 	public void deleteUser(UUID userId, String jwtId) {
 		log.info("UserService#deleteUser - Deleting user: userId={}", userId);
 		log.debug("UserService#deleteUser - Auth0 subject={}", jwtId);
-		userRepository.deleteById(Objects.requireNonNull(userId));
+		deleteAuth0User(userId, jwtId);
 		log.debug(
-			"UserService#deleteUser - Local user record deleted, proceeding to delete Auth0 user"
+			"UserService#deleteUser - Auth0 identity deleted, removing the local record with its tombstone"
 		);
+		// The row and its tombstone commit together: a token cannot be replayed against a gap
+		// where the account is gone but nothing says it must stay gone.
+		runInOwnTransaction(() -> {
+			userRepository.deleteById(Objects.requireNonNull(userId));
+			userDeletionTombstoneRepository.save(new UserDeletionTombstone(jwtId));
+		});
+		log.info(
+			"UserService#deleteUser - Local user deleted and tombstone written: userId={}",
+			userId
+		);
+	}
 
+	/**
+	 * The identity provider goes first: a failure there leaves the local account untouched and still
+	 * usable, while the reverse order would strip the row and leave an identity nobody can reach.
+	 */
+	private void deleteAuth0User(UUID userId, String jwtId) {
 		try {
 			ManagementApi managementApi = auth0ManagementService.getManagementAPI();
 			managementApi.users().delete(jwtId);
@@ -110,6 +151,24 @@ public class UserService {
 			log.error("UserService#deleteUser - Failed to delete the Auth0 user: userId={}", userId, e);
 			throw new RuntimeException("Error during Auth0 user deletion", e);
 		}
+	}
+
+	private <T> T inOwnTransaction(Supplier<T> work) {
+		return newTransactionTemplate().execute(status -> work.get());
+	}
+
+	private void runInOwnTransaction(Runnable work) {
+		newTransactionTemplate().executeWithoutResult(status -> work.run());
+	}
+
+	/**
+	 * A fresh transaction keeps the identity write independent of any caller, so a rollback here
+	 * never drags an unrelated outer unit of work with it.
+	 */
+	private TransactionTemplate newTransactionTemplate() {
+		TransactionTemplate template = new TransactionTemplate(transactionManager);
+		template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+		return template;
 	}
 
 	@Transactional
