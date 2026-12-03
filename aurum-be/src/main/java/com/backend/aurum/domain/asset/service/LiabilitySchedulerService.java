@@ -1,5 +1,6 @@
 package com.backend.aurum.domain.asset.service;
 
+import com.backend.aurum.domain.asset.model.LiabilityPaymentStatus;
 import com.backend.aurum.domain.asset.model.LiabilityType;
 import com.backend.aurum.domain.asset.repository.AssetRepository;
 import jakarta.annotation.PostConstruct;
@@ -73,23 +74,15 @@ public class LiabilitySchedulerService {
 			for (UUID assetId : assetIds) {
 				try {
 					LiabilityPaymentResult result = paymentService.pay(assetId, today);
-					switch (result.status()) {
-						case PAID -> {
-							paid++;
-							logPayment(assetId, result);
-						}
-						case SKIPPED -> {
-							skipped++;
-							log.info("Skipped automatic liability {}: {}", assetId, result.reason());
-						}
-						case NOT_DUE -> {
-							notDue++;
-							log.debug(
-								"Automatic liability {} is not due before {}",
-								assetId,
-								result.nextDueDate()
-							);
-						}
+					if (result.status() == LiabilityPaymentStatus.PAID) {
+						paid++;
+						logPayment(assetId, result);
+					} else if (result.status() == LiabilityPaymentStatus.SKIPPED) {
+						skipped++;
+						log.info("Skipped automatic liability {}: {}", assetId, result.reason());
+					} else {
+						notDue++;
+						log.debug("Automatic liability {} is not due before {}", assetId, result.nextDueDate());
 					}
 				} catch (OptimisticLockingFailureException e) {
 					// A concurrent writer won the row: deferring it to tomorrow would silently
