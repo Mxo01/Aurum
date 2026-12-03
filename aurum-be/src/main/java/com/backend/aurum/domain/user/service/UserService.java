@@ -1,6 +1,8 @@
 package com.backend.aurum.domain.user.service;
 
-import com.auth0.client.mgmt.ManagementAPI;
+import com.auth0.client.mgmt.ManagementApi;
+import com.auth0.client.mgmt.core.ManagementException;
+import com.auth0.client.mgmt.types.UpdateUserRequestContent;
 import com.auth0.exception.Auth0Exception;
 import com.backend.aurum.domain.analytics.repository.TargetRepository;
 import com.backend.aurum.domain.asset.repository.AssetCategoryRepository;
@@ -101,10 +103,10 @@ public class UserService {
 		);
 
 		try {
-			ManagementAPI managementApi = auth0ManagementService.getManagementAPI();
-			managementApi.users().delete(jwtId).execute();
+			ManagementApi managementApi = auth0ManagementService.getManagementAPI();
+			managementApi.users().delete(jwtId);
 			log.info("UserService#deleteUser - Auth0 user deleted successfully: userId={}", userId);
-		} catch (Auth0Exception e) {
+		} catch (Auth0Exception | ManagementException e) {
 			log.error("UserService#deleteUser - Failed to delete the Auth0 user: userId={}", userId, e);
 			throw new RuntimeException("Error during Auth0 user deletion", e);
 		}
@@ -120,12 +122,13 @@ public class UserService {
 			throw new ValidationException("name", "Name cannot exceed 100 characters");
 		}
 		try {
-			ManagementAPI mgmt = auth0ManagementService.getManagementAPI();
-			com.auth0.json.mgmt.users.User auth0User = new com.auth0.json.mgmt.users.User();
-			auth0User.setName(dto.name());
-			mgmt.users().update(jwtId, auth0User).execute();
+			ManagementApi mgmt = auth0ManagementService.getManagementAPI();
+			UpdateUserRequestContent auth0User = UpdateUserRequestContent.builder()
+				.name(dto.name())
+				.build();
+			mgmt.users().update(jwtId, auth0User);
 			log.info("UserService#updateAuth0Name - Name updated in Auth0");
-		} catch (Auth0Exception e) {
+		} catch (Auth0Exception | ManagementException e) {
 			log.error("UserService#updateAuth0Name - Failed to update the name in Auth0", e);
 			throw new RuntimeException("Error during Auth0 name update: " + e.getMessage());
 		}
