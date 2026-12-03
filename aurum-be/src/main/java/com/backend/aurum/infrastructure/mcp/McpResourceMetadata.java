@@ -57,7 +57,9 @@ public final class McpResourceMetadata {
 	}
 
 	private static String normalizedPath(URI uri) {
-		String path = uri.getPath() == null ? "" : uri.getPath();
+		// resourceUri only accepts an absolute hierarchical URI with a host, so the path
+		// is always present (empty when the resource is the authority itself).
+		String path = uri.getPath();
 		if (path.equals("/")) {
 			return "";
 		}

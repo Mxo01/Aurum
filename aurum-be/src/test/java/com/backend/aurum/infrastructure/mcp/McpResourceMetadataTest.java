@@ -8,6 +8,13 @@ import org.junit.jupiter.api.Test;
 class McpResourceMetadataTest {
 
 	@Test
+	void canonicalResource_stripsARootPath() {
+		assertThat(McpResourceMetadata.canonicalResource("https://api.test.com/")).isEqualTo(
+			"https://api.test.com"
+		);
+	}
+
+	@Test
 	void canonicalResource_stripsTrailingSlash() {
 		assertThat(McpResourceMetadata.canonicalResource("https://api.test.com/mcp/")).isEqualTo(
 			"https://api.test.com/mcp"
@@ -64,5 +71,35 @@ class McpResourceMetadataTest {
 		assertThatThrownBy(() -> McpResourceMetadata.resourceUri(" ")).isInstanceOf(
 			IllegalArgumentException.class
 		);
+	}
+
+	@Test
+	void resourceUri_rejectsNull() {
+		assertThatThrownBy(() -> McpResourceMetadata.resourceUri(null))
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("mcp.resource-url must be configured");
+	}
+
+	@Test
+	void resourceUri_rejectsAMalformedUri() {
+		assertThatThrownBy(() ->
+			McpResourceMetadata.resourceUri("https://api.test.com/mcp with a space")
+		)
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("mcp.resource-url is not a valid URI");
+	}
+
+	@Test
+	void resourceUri_rejectsAnAbsoluteUriWithoutAHost() {
+		assertThatThrownBy(() -> McpResourceMetadata.resourceUri("file:///mcp"))
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("absolute http(s) URI");
+	}
+
+	@Test
+	void resourceUri_rejectsASchemeThatIsNotHttpOrHttps() {
+		assertThatThrownBy(() -> McpResourceMetadata.resourceUri("ftp://api.test.com/mcp"))
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("must use http or https");
 	}
 }
