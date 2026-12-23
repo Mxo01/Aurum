@@ -1,9 +1,55 @@
+import { useLayoutEffect, useRef, useState } from "react";
 import type { ComponentProps } from "react";
 import { Drawer as DrawerPrimitive } from "vaul";
 import { cn } from "@/lib/utils";
 
-export function Drawer({ ...props }: ComponentProps<typeof DrawerPrimitive.Root>) {
-	return <DrawerPrimitive.Root {...props} />;
+const SCROLL_LOCK_CLASS = "drawer-scroll-lock";
+
+export function Drawer({
+	open: openProp,
+	defaultOpen,
+	onOpenChange,
+	...props
+}: ComponentProps<typeof DrawerPrimitive.Root>) {
+	const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen ?? false);
+	const isControlled = openProp !== undefined;
+	const isOpen = isControlled ? openProp : uncontrolledOpen;
+	const savedScroll = useRef<{ x: number; y: number } | null>(null);
+
+	const handleOpenChange = (next: boolean) => {
+		if (!isControlled) setUncontrolledOpen(next);
+		onOpenChange?.(next);
+	};
+
+	useLayoutEffect(() => {
+		if (!isOpen) return;
+		savedScroll.current = { x: window.scrollX, y: window.scrollY };
+		const { body } = document;
+		// Own the lock: vaul 1.1.2 skips its body offset when iOS runs standalone
+		// and scrolls the page to the top, so the scrolled page appears to jump.
+		body.style.top = `-${savedScroll.current.y}px`;
+		body.classList.add(SCROLL_LOCK_CLASS);
+		return () => {
+			body.classList.remove(SCROLL_LOCK_CLASS);
+			body.style.top = "";
+			const saved = savedScroll.current;
+			savedScroll.current = null;
+			if (saved) window.scrollTo(saved.x, saved.y);
+		};
+	}, [isOpen]);
+
+	return (
+		<DrawerPrimitive.Root
+			{...props}
+			noBodyStyles
+			// vaul 1.1.2 negates this name: false disables its iOS scrollTo(0, 0)
+			// path so the lock above is the only one.
+			disablePreventScroll={false}
+			open={isOpen}
+			defaultOpen={defaultOpen}
+			onOpenChange={handleOpenChange}
+		/>
+	);
 }
 
 export const DrawerTrigger = DrawerPrimitive.Trigger;
