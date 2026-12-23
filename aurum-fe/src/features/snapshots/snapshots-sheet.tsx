@@ -160,9 +160,9 @@ function SnapshotsBody({ asset }: { asset: AssetDTO }) {
 							description="Record the current value to start the history."
 						/>
 					) : (
-						<div className="flex-1 overflow-y-auto overscroll-contain px-2 py-1">
+						<div className="flex-1 overflow-y-auto overscroll-contain px-2 pb-1">
 							<table className="w-full text-sm">
-								<thead className="text-muted-foreground sticky top-0 bg-card text-[11px]">
+								<thead className="text-muted-foreground bg-card sticky top-0 z-10 text-[11px]">
 									<tr>
 										{!isAutomatic ? <th className="w-8 py-2" /> : null}
 										<th className="py-2 text-left font-medium">Date</th>
