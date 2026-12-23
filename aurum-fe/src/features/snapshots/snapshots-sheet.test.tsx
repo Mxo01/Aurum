@@ -466,4 +466,38 @@ describe("SnapshotsSheet", () => {
 		expect(fallbackRow).toBeInTheDocument();
 		expect(screen.queryByText(USD_SNAPSHOT_DISPLAY)).not.toBeInTheDocument();
 	});
+
+	it("should give the history table scroll container bottom-only padding", async () => {
+		// GIVEN
+		useSnapshotsFixture();
+		const testSubject = SnapshotsSheet;
+		renderWithProviders(
+			createElement(testSubject, { open: true, onOpenChange: () => undefined, asset: mockAsset })
+		);
+
+		// WHEN
+		const table = await screen.findByRole("table");
+
+		// THEN
+		const scrollContainer = table.parentElement;
+		expect(scrollContainer).toHaveClass("pb-1");
+		expect(scrollContainer).not.toHaveClass("py-1");
+	});
+
+	it("should pin an opaque sticky header above the history rows", async () => {
+		// GIVEN
+		useSnapshotsFixture();
+		const testSubject = SnapshotsSheet;
+		renderWithProviders(
+			createElement(testSubject, { open: true, onOpenChange: () => undefined, asset: mockAsset })
+		);
+
+		// WHEN
+		const dateHeader = await screen.findByRole("columnheader", { name: "Date" });
+
+		// THEN
+		const thead = dateHeader.closest("thead");
+		expect(thead).not.toBeNull();
+		expect(thead).toHaveClass("bg-card", "sticky", "top-0", "z-10");
+	});
 });
