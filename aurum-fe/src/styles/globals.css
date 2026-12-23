@@ -126,6 +126,16 @@
 		@apply bg-background text-foreground min-h-dvh font-sans text-sm antialiased;
 	}
 
+	/* Applied by the Drawer wrapper while a sheet is open: pins the body at its
+	   scroll offset (inline top) so the page behind cannot scroll and stays put.
+	   !important beats react-remove-scroll's `position: relative !important`. */
+	body.drawer-scroll-lock {
+		position: fixed !important;
+		inset-inline: 0;
+		width: 100%;
+		overflow: hidden !important;
+	}
+
 	h1,
 	h2,
 	h3,
